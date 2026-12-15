@@ -1,0 +1,99 @@
+{
+  "source": "Microsoft Fluent Emoji",
+  "license": "MIT",
+  "normalization": "Original static transparent PNG frames have no baked animation or breathing; frame scale compensation is 1.",
+  "frames": [
+    {
+      "index": 0,
+      "name": "Globe showing europe-africa",
+      "path": "assets/Globe showing europe-africa/3D/globe_showing_europe-africa_3d.png",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Globe%20showing%20europe-africa/3D/globe_showing_europe-africa_3d.png"
+    },
+    {
+      "index": 1,
+      "name": "Rocket",
+      "path": "assets/Rocket/3D/rocket_3d.png",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Rocket/3D/rocket_3d.png"
+    },
+    {
+      "index": 2,
+      "name": "New moon",
+      "path": "assets/New moon/3D/new_moon_3d.png",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/New%20moon/3D/new_moon_3d.png"
+    },
+    {
+      "index": 3,
+      "name": "Waxing crescent moon",
+      "path": "assets/Waxing crescent moon/3D/waxing_crescent_moon_3d.png",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Waxing%20crescent%20moon/3D/waxing_crescent_moon_3d.png"
+    },
+    {
+      "index": 4,
+      "name": "First quarter moon",
+      "path": "assets/First quarter moon/3D/first_quarter_moon_3d.png",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/First%20quarter%20moon/3D/first_quarter_moon_3d.png"
+    },
+    {
+      "index": 5,
+      "name": "Waxing gibbous moon",
+      "path": "assets/Waxing gibbous moon/3D/waxing_gibbous_moon_3d.png",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Waxing%20gibbous%20moon/3D/waxing_gibbous_moon_3d.png"
+    },
+    {
+      "index": 6,
+      "name": "Full moon",
+      "path": "assets/Full moon/3D/full_moon_3d.png",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Full%20moon/3D/full_moon_3d.png"
+    },
+    {
+      "index": 7,
+      "name": "Waning gibbous moon",
+      "path": "assets/Waning gibbous moon/3D/waning_gibbous_moon_3d.png",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Waning%20gibbous%20moon/3D/waning_gibbous_moon_3d.png"
+    },
+    {
+      "index": 8,
+      "name": "Last quarter moon",
+      "path": "assets/Last quarter moon/3D/last_quarter_moon_3d.png",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Last%20quarter%20moon/3D/last_quarter_moon_3d.png"
+    },
+    {
+      "index": 9,
+      "name": "Waning crescent moon",
+      "path": "assets/Waning crescent moon/3D/waning_crescent_moon_3d.png",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Waning%20crescent%20moon/3D/waning_crescent_moon_3d.png"
+    },
+    {
+      "index": 10,
+      "name": "Full moon face",
+      "path": "assets/Full moon face/3D/full_moon_face_3d.png",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Full%20moon%20face/3D/full_moon_face_3d.png"
+    },
+    {
+      "index": 11,
+      "name": "Ringed planet",
+      "path": "assets/Ringed planet/3D/ringed_planet_3d.png",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Ringed%20planet/3D/ringed_planet_3d.png"
+    },
+    {
+      "index": 12,
+      "name": "Flying saucer",
+      "path": "assets/Flying saucer/3D/flying_saucer_3d.png",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Flying%20saucer/3D/flying_saucer_3d.png"
+    },
+    {
+      "index": 13,
+      "name": "Alien",
+      "path": "assets/Alien/3D/alien_3d.png",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Alien/3D/alien_3d.png"
+    },
+    {
+      "index": 14,
+      "name": "Waving hand/Default",
+      "path": "assets/Waving hand/Default/3D/waving_hand_3d_default.png",
+      "url": "https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Waving%20hand/Default/3D/waving_hand_3d_default.png"
+    }
+  ],
+  "revision": "1ffb34c752ecf5d402f04cfb4b392c77f57c54bc",
+  "revisionType": "git-tree"
+}

@@ -1,0 +1,49 @@
+{
+  "checked_at": "2026-12-07",
+  "usage": "Platform identification only; no affiliation or endorsement. Not covered by any project code license.",
+  "rights": "Third-party brand assets. No redistribution permission applicable to this project has been verified. Attribution is not permission.",
+  "assets": [
+    {
+      "id": "xiaohongshu",
+      "file": "xiaohongshu.png",
+      "page": "https://www.xiaohongshu.com/",
+      "url": "https://picasso-static.xiaohongshu.com/fe-platform/f43dc4a8baf03678996c62d8db6ebc01a82256ff.png",
+      "sha256": "2912c4df1ab479d734ef132e9c45b4f17afa80b2aa3eaf4438acd54afc70b20a"
+    },
+    {
+      "id": "douyin",
+      "file": "douyin.ico",
+      "page": "https://creator.douyin.com/",
+      "url": "https://lf3-static.bytednsdoc.com/obj/eden-cn/yvahlyj_upfbvk_zlp/ljhwZthlaukjlkulzlp/pc_creator/favicon_v2_7145ff0.ico",
+      "sha256": "1fd2b6b6e7c1280f211a486b524e57fea14fc6d6a3038898ecaf739747b43b72"
+    },
+    {
+      "id": "bilibili",
+      "file": "bilibili.ico",
+      "page": "https://open.bilibili.com/",
+      "url": "https://www.bilibili.com/favicon.ico",
+      "sha256": "2681561eb24e7435fea1acf26f3af95e4efc9f7d451587b58bef62f030f337e9"
+    },
+    {
+      "id": "baidu",
+      "file": "baidu.ico",
+      "page": "https://top.baidu.com/board?tab=realtime",
+      "url": "https://www.baidu.com/favicon.ico",
+      "sha256": "c70088079fe9441a726c66ce0e73ae38315ec80051d3dd542c41b82fa0a1993a"
+    },
+    {
+      "id": "weibo",
+      "file": "weibo.ico",
+      "page": "https://s.weibo.com/top/summary",
+      "url": "https://weibo.com/favicon.ico",
+      "sha256": "b86c00f90f8b742d1fb477034fb1916832857b8ac8a77f34a9c2904f3051194a"
+    },
+    {
+      "id": "kuaishou",
+      "file": "kuaishou.ico",
+      "page": "https://www.kuaishou.com/brilliant",
+      "url": "https://p23-plat.wskwai.com/kos/nlav111422/ks-web/favicon.ico",
+      "sha256": "b41bf5fb2d4ac584399902bb5b342f4b41e48c875053d962d3fe3d8a95abb4b3"
+    }
+  ]
+}
