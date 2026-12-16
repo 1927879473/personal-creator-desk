@@ -58,3 +58,24 @@ test('Xiaohongshu and Douyin counts keep unknown state counts missing and retain
  const snapshots=accounts.map((a,i)=>({id:i,account_id:a.id,created_at:'2026-12-07T04:00:00Z',payload:{platform:a.platform,pages:[{kind:'content',validation:'creator_content_counts_v2',content_state:'summary_only',metrics:{posts_total:{value:i===0?3:53}}},...(i===0?[{kind:'notes',notes:[{title:'笔记'}]}]:[])]}}));
  const rows=CreatorCharts.contentSummary(accounts,snapshots);assert.equal(rows[0].status,'counts_and_page');assert.equal(rows[0].notes.length,1);assert.equal(rows[1].status,'summary_only');assert.equal(rows[1].metrics.posts_total.value,53);assert.equal(rows[1].metrics.posts_published,undefined);
 });
+test('Douyin negative comment totals leave a gap without changing raw data or signed growth',()=>{
+  const records=[0,-1,3].map((value,i)=>({id:i,account_id:'a',created_at:new Date(i*1000).toISOString(),payload:{platform:'douyin',pages:[{kind:'account',metrics:{comments:{value},followers_net:{value:-2}}}]}}));
+  assert.deepEqual(charts.trend(records,'account:comments').map(p=>p.value),[0,null,3]);
+  assert.equal(charts.latestByAccount(records.slice(0,2),['a'])[0].payload.pages[0].metrics.comments,undefined);
+  assert.equal(charts.refreshComparison(records,'a').rows.find(r=>r.key==='account:comments').delta,null);
+  assert.equal(charts.trend(records,'account:followers_net')[1].value,-2);
+  assert.equal(records[1].payload.pages[0].metrics.comments.value,-1);
+});
+
+test('trend ranges use inclusive local calendar days and exclude future dates',()=>{
+  const points=['2026-12-09T23:59','2026-12-10T00:00','2026-12-16T23:59','2026-12-17T00:00'].map(time=>({time:new Date(time).toISOString()}));
+  assert.deepEqual(charts.inRange(points,'7',null,null,new Date('2026-12-16T12:00')),points.slice(1,3));
+  assert.deepEqual(charts.inRange(points,'custom','2026-12-16','2026-12-16'),[points[2]]);
+  assert.deepEqual(charts.inRange(points,'all'),points);
+});
+test('hover matches the nearest record only on the same local day, preserving gaps and zero',()=>{
+  const points=[{time:'2026-12-09T23:59',value:9},{time:'2026-12-10T01:00',value:0},{time:'2026-12-10T01:05',value:null}];
+  assert.equal(charts.nearestOnDay(points,'2026-12-10T00:00').value,0);
+  assert.equal(charts.nearestOnDay(points,'2026-12-10T01:04').value,null);
+  assert.equal(charts.nearestOnDay(points,'2026-12-11T00:00'),null);
+});

@@ -261,7 +261,12 @@ async fn evaluate(view: &WebviewWindow, kind: &str, platform: &str) -> Result<Va
     let (sender, receiver) = tokio::sync::oneshot::channel::<String>();
     let sender = Arc::new(Mutex::new(Some(sender)));
     let script=if kind=="content"&&matches!(platform,"xiaohongshu"|"douyin") {CONTENT_CAPTURE} else if platform=="xiaohongshu" {CAPTURE} else {PLATFORM_CAPTURE};
-    view.eval_with_callback(script.replace("__CAPTURE_KIND__", kind).replace("__CAPTURE_PLATFORM__", platform), move |result| {
+    let mut source=script.replace("__CAPTURE_KIND__", kind).replace("__CAPTURE_PLATFORM__", platform);
+    if kind=="content" && matches!(platform,"douyin"|"bilibili") {
+        let works=include_str!("../../native-ui/capture-works.js");
+        source=format!("(result=>{{try{{return ({works})(result)}}catch{{return result}}}})({source})");
+    }
+    view.eval_with_callback(source, move |result| {
         if let Ok(mut slot) = sender.lock() { if let Some(tx) = slot.take() { let _ = tx.send(result); } }
     }).map_err(|e| e.to_string())?;
     let raw = tokio::time::timeout(Duration::from_secs(6), receiver).await

@@ -7,7 +7,8 @@ button,a{touch-action:manipulation}
 button{transition:background-color .2s ease-out,color .2s ease-out,border-color .2s ease-out}
 button:disabled{cursor:default;background:rgba(255,255,255,.12);color:rgba(255,255,255,.4)}
 [hidden]{display:none!important}
-:focus-visible{outline:1px solid var(--blue);outline-offset:3px}
+:focus,:focus-visible{outline:none!important}
+:is(button,a,input,select,textarea,summary,[tabindex]):focus-visible{filter:brightness(1.18)}
 ::selection{background:rgba(10,132,255,.3)}
 .toolbar{height:52px;position:fixed;inset:0 0 auto 0;z-index:20;display:flex;align-items:center;justify-content:space-between;padding:0 16px 0 90px;background:rgba(58,58,60,.87);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);border-bottom:1px solid var(--line)}
 .toolbar-brand{font-size:12px;color:var(--muted)}
@@ -146,8 +147,16 @@ pre{font:500 10px/1.7 var(--mono);white-space:pre-wrap;word-break:break-word;max
 .quiet-button{border:0;background:none;color:var(--blue);font-size:11px;padding:6px 8px}
 .quiet-button:hover{color:#56aaff}
 .progress-dock.waiting_login #job-message,.progress-dock.error #job-message{color:var(--orange)}
-.chart-grid circle[tabindex]{cursor:help}
-.chart-grid circle[tabindex]:hover{stroke:rgba(255,255,255,.9)}
+.trend-marker{cursor:default;outline:none}
+.trend-marker:hover>circle:not(.trend-hit-area),.trend-marker:focus-visible>circle:not(.trend-hit-area){r:5.5px;filter:brightness(1.25)}
+#trend-chart{position:relative}
+.chart-tooltip{position:absolute;z-index:5;pointer-events:none;max-width:calc(100% - 12px);width:max-content;padding:10px 12px;border-radius:10px;background:#353538;box-shadow:0 6px 22px rgba(0,0,0,.28);font-size:11px;line-height:1.6;color:var(--text);overflow-wrap:anywhere}
+.chart-tooltip[hidden]{display:none}
+.chart-tooltip span,.chart-tooltip strong,.chart-tooltip time,.chart-tooltip small{display:block}
+.chart-tooltip-account{color:var(--series-color)}
+.chart-tooltip strong{font-size:14px;margin:2px 0}
+.chart-tooltip time,.chart-tooltip small{color:var(--muted);font-size:10px}
+.preview-plot .chart-tooltip{display:none}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}
 }
 
@@ -158,8 +167,9 @@ pre{font:500 10px/1.7 var(--mono);white-space:pre-wrap;word-break:break-word;max
 .picker-heading{display:flex;align-items:center;justify-content:space-between;font-size:12px;margin-bottom:10px}
 .picker-heading small{font-size:10px;color:var(--faint);margin-left:6px}
 .account-options{display:flex;flex-wrap:wrap;gap:8px}
-.account-choice{display:flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:7px;padding:6px 8px;font-size:11px;cursor:pointer;background:rgba(255,255,255,.02)}
-.account-choice:has(input:checked){background:rgba(10,132,255,.08);border-color:rgba(10,132,255,.4)}
+.account-choice{display:flex;align-items:center;gap:7px;border:1px solid transparent;border-radius:7px;padding:6px 8px;font-size:11px;cursor:pointer;background:rgba(255,255,255,.02)}
+.account-choice:has(input:checked){background:rgba(10,132,255,.15)}
+.account-choice:has(input:focus-visible){background:rgba(10,132,255,.24)}
 .account-choice input{accent-color:var(--blue);margin:0}
 .account-choice small{font-size:9px;color:var(--faint)}
 .account-picker>p{font-size:10px;color:var(--faint);margin:7px 0 0;line-height:1.6}
@@ -521,3 +531,57 @@ main{left:72px}
 #page-subtitle:empty,#notes-source:empty,#chart-save-status:empty{display:none}
 
 .toolbar{-webkit-user-select:none;user-select:none;cursor:default}
+
+/* Keep the everyday views focused on values and charts. */
+.topic-sources{display:flex;flex-wrap:wrap;gap:8px}
+.topic-source-card{flex:1 1 150px;padding:8px 10px;border:0}
+.topic-source-card>small{margin-top:2px}
+.topic-source-heading{gap:8px}
+.topic-source-heading .platform-name{font-size:12px}
+.topics-table td:last-child{color:var(--muted)}
+.settings-footer{flex-wrap:wrap}
+.account-picker{display:flex;align-items:center;gap:10px;border:0;background:none;padding:0;margin-bottom:12px}
+#add-account{order:1;flex:none}
+.account-picker .account-options{display:flex;flex:1;flex-wrap:wrap;gap:8px 18px;min-width:0}
+.account-picker .platform-account-group{flex-direction:row;align-items:center;background:none;border:0;padding:0;gap:6px;max-width:100%}
+.account-picker .platform-account-options{flex:auto}
+#metric-period{font-size:11px;color:var(--muted);margin-bottom:6px}
+#view-overview .metric-grid{grid-template-columns:repeat(auto-fit,minmax(min(162px,100%),1fr));margin-bottom:10px}
+#view-overview .metric{min-height:66px;padding:10px 13px;border:0}
+.metric-label{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.metric-label i{width:7px;height:7px;border-radius:50%;background:var(--series-color);flex:none}
+.metric-label span{min-width:0;overflow:hidden;text-overflow:ellipsis;margin-right:auto;color:var(--text)}
+.metric-value{margin:5px 0 0;overflow-wrap:anywhere}
+.metric-value .gain{color:var(--green)}
+.metric-value .loss{color:var(--red)}
+.metric time{display:block;margin-top:4px;color:var(--muted)}
+.trend-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#customize-charts{font-size:11px;padding:5px 9px}
+#view-overview .trend-panel .chart-body{height:clamp(180px,31vh,360px);flex-basis:auto}
+#view-overview .trend-panel .panel-heading{align-items:center;flex-wrap:wrap;gap:6px}
+#view-overview button.metric{text-align:left;color:inherit;transition:background-color .14s}
+#view-overview button.metric:hover{background:#39393d}
+#view-overview button.metric[aria-pressed=true]{background:#213953}
+button.metric[aria-pressed=true] .metric-label{color:#95ceff}
+button.series-key{padding:3px 0;background:none;border:none;color:inherit}
+button.series-key[aria-pressed=false]{opacity:.42;text-decoration:line-through}
+#trend-dates{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding:3px 11px 7px;color:var(--muted);font-size:11px}
+#trend-dates input{background:var(--deep);color:var(--text);border:0;border-radius:6px;font:inherit;padding:4px 7px;min-width:0}
+#trend-chart .chart-tooltip{max-width:calc(100% - 8px);padding:8px 11px}
+#trend-chart .chart-tooltip strong{font-size:12px}
+.trend-tip-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:center;font-variant-numeric:tabular-nums}
+.trend-tip-row span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:140px}
+.trend-tip-row b{text-align:right;min-width:36px}
+.preview-plot .trend-guide{display:none}
+.account-chip{display:flex;align-items:center;min-width:0;max-width:100%;border-radius:7px;background:rgba(255,255,255,.025)}
+.account-chip:has(input:checked){background:rgba(10,132,255,.15)}
+.account-picker .account-chip .account-choice{background:none;min-width:0;padding-right:3px}
+.account-chip:has(input:focus-visible){background:rgba(10,132,255,.26)}
+.refresh-one{background:none;border:0;border-radius:6px;padding:0;width:26px;height:28px;flex:none;font-size:16px;color:var(--muted)}
+.refresh-one:hover,.refresh-one:focus-visible{color:var(--text);background:rgba(255,255,255,.09)}
+.refresh-one:disabled{opacity:.35;cursor:default}
+.work-value{display:inline-flex;align-items:center;gap:5px;font-variant-numeric:tabular-nums}
+.work-value .gain{color:var(--green)}
+.work-value .loss{color:var(--red)}
+#notes-table .note-title{max-width:420px;overflow-wrap:anywhere}
+#notes-table .note-title small{display:block;color:var(--muted)}

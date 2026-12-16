@@ -6,6 +6,7 @@ const svg=(tag,attrs={},text)=>{const n=document.createElementNS(NS,tag);Object.
 let state={accounts:[],platforms:[],snapshots:[],topics:{boards:[],job:{status:'idle',message:'点击刷新话题开始。',total:0,progress:0},running:false},job:{status:'idle',message:'点击刷新开始，需要登录时会自动打开官方窗口。',step:0,total:3,progress:0},running:false,authenticated:false},polling=false,trendMetric='views',renderedData=null,requestPending=false;
 const invoke=async(name,args)=>{if(!window.__TAURI__?.core?.invoke)throw new Error('请通过个人创作台应用打开。');return window.__TAURI__.core.invoke(name,args);};
 const format=v=>new Intl.NumberFormat('zh-CN',{maximumFractionDigits:2}).format(v);
+const shortTime=v=>new Date(v).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
 const displayTime=v=>new Date(v).toLocaleString('zh-CN',{hour12:false});
 let selectedAccounts=null,dockVisible=false,currentView='overview',topicsPending=false,renderedTopics=null;
 const topicSelected=new Set(['douyin','bilibili','weibo','baidu','kuaishou']);
@@ -67,7 +68,7 @@ const accountColor=id=>preferences.accountColors[id]||palette[Math.max(0,state.a
 const selectedSnapshots=()=>CreatorCharts.latestByAccount(state.snapshots,selectedIds());
 const latest=()=>[...selectedSnapshots()].sort((a,b)=>b.id-a.id)[0]?.payload;
 const accountPage=(id,kind)=>CreatorCharts.latestByAccount(state.snapshots,[id])[0]?.payload?.pages?.find(p=>p.kind===kind)||CreatorCharts.latestByAccount(state.snapshots,[id])[0]?.payload?.pages?.find(p=>p.kind==='overview');
-const selectedNotes=()=>selectedList().flatMap(a=>(accountPage(a.id,'notes')?.notes||[]).map(n=>({...n,title:selectedList().length>1?accountLabel(a)+' · '+n.title:n.title})));
+const selectedNotes=()=>CreatorCharts.contentSummary(selectedList(),state.snapshots).flatMap(c=>c.notes);
 function showDock(show){dockVisible=show;$('job').classList.toggle('visible',show);$('job').setAttribute('aria-hidden',String(!show));$('job').inert=!show;document.body.classList.toggle('has-progress',show);if(!show)taskDot.setPaused(true);}
 function startDock(){dock.start();}
 function rememberControl(key){
@@ -78,10 +79,32 @@ function rememberControl(key){
   });label.append(input,make('span','','记住登录状态'));return label;
 }
 function sessionStatus(key){const p=CreatorSessions.entry(state,key)?.preference;const label=make('span','session-status '+(p?.status||''),CreatorSessions.status(p));label.title=(p?.message||'尚未检查')+(p?.checked_at?' · '+displayTime(p.checked_at):'');return label;}
+function restoreOverview(){
+  const saved=CreatorPreferences.readOverview(window.localStorage,state.accounts);
+  selectedAccounts=new Set(saved.ids);
+  trendMetric=saved.metric;
+  $('trend-range').value=saved.range;
+  if(saved.start){$('trend-from').value=saved.start;$('trend-to').value=saved.end;}
+}
+function saveOverview(){
+  if(!selectedAccounts)return;
+  try{
+    CreatorPreferences.writeOverview(window.localStorage,{
+      ids:selectedIds(),metric:trendMetric,range:$('trend-range').value,
+      start:$('trend-from').value,end:$('trend-to').value
+    });
+  }catch(_){reportError('无法保存当前视图');}
+}
+function refreshButton(account,compact=false){
+  const button=make('button',compact?'refresh-one':'secondary-button',compact?'↻':'刷新');
+  button.type='button';
+  button.dataset.refreshOne=account.id;
+  button.title='只刷新 '+accountLabel(account);
+  button.setAttribute('aria-label',button.title);
+  button.addEventListener('click',()=>refresh([account.id]));
+  return button;
+}
 function renderAccounts(){
-  const chosen=selectedList(),platformCount=new Set(chosen.map(a=>a.platform)).size;
-  $('selection-mode').textContent=chosen.length>1?'账号对比':'账号概况';
-  $('selection-count').textContent=platformCount+' 个平台 / '+chosen.length+' 个账号';
   $('account-options').replaceChildren(...state.platforms.filter(p=>p.supported||state.accounts.some(a=>a.platform===p.id)).map(platform=>{
     const group=make('section','platform-account-group'),header=make('div','platform-group-heading');
     const title=make('strong','platform-name');title.append(platformMark(platform.id),make('span','',platform.name));header.append(title,make('small','',platform.validation==='verified'?'已验证':'待实测'));
@@ -90,24 +113,30 @@ function renderAccounts(){
     if(!accounts.length)options.append(make('span','platform-empty','点击 ＋ 添加'));
     accounts.forEach(account=>{
       const label=make('label','account-choice'),input=make('input');input.type='checkbox';input.checked=selectedAccounts?.has(account.id)||false;input.dataset.compareAccount=account.id;input.setAttribute('aria-label','对比 '+accountLabel(account));
-      input.addEventListener('change',()=>{if(input.checked)selectedAccounts.add(account.id);else selectedAccounts.delete(account.id);renderData();renderJob();document.querySelector('[data-compare-account="'+account.id+'"]')?.focus();});
-      label.append(input,make('span','',account.name),make('small','',state.snapshots.some(s=>s.account_id===account.id)?'已同步':'未同步'));options.append(label);
+      input.addEventListener('change',()=>{
+        if(input.checked)selectedAccounts.add(account.id);
+        else selectedAccounts.delete(account.id);
+        saveOverview();renderData();renderJob();
+        document.querySelector('[data-compare-account="'+account.id+'"]')?.focus();
+      });
+      label.append(input,make('span','',accountLabel(account).slice(platform.name.length+3)||account.name));const chip=make('div','account-chip');
+      chip.append(label,refreshButton(account,true));options.append(chip);
     });group.append(options);return group;
   }));
   $('source-accounts').replaceChildren(...state.accounts.map(account=>{
     const row=make('div','settings-row'),label=make('div','settings-label'),button=make('button','secondary-button','管理登录');
     label.append(make('strong','',accountLabel(account)),sessionStatus('account:'+account.id));
-    button.dataset.accountLogin=account.id;button.addEventListener('click',()=>connect(account.id));row.append(platformMark(account.platform,'account-symbol platform-mark'),label,rememberControl('account:'+account.id),button);return row;
+    button.dataset.accountLogin=account.id;button.addEventListener('click',()=>connect(account.id));row.append(platformMark(account.platform,'account-symbol platform-mark'),label,rememberControl('account:'+account.id),refreshButton(account),button);return row;
   }));
-  $('platform-adapters').replaceChildren(...state.platforms.map(p=>{const row=make('div','adapter-row');row.append(make('span','',p.name),make('small','',p.validation==='verified'?'可用':p.supported?'待验证':'未接入'));return row;}));
-  $('comparison-table').replaceChildren(chosen.length?table(['平台 / 账号','原始观看或播放指标','原始粉丝指标','统计周期 / 范围','最近采集'],chosen.map(a=>{
-    const snapshot=CreatorCharts.latestByAccount(state.snapshots,[a.id])[0],reach=accountObservation(a.id,'views'),fans=accountObservation(a.id,'followers');
-    return [accountLabel(a),reach.metric?(reach.metric.label||reach.field)+' '+numeric(reach.metric):'未获取',fans.metric?(fans.metric.label||'粉丝数')+' '+numeric(fans.metric):'未获取',reach.period||'未提供明确统计周期',snapshot?displayTime(snapshot.created_at):'待登录采集'];
-  }),99):empty('请选择账号'));
+  $('topic-sessions').replaceChildren(...(state.topics?.boards||[]).filter(b=>b.source.enabled).map(board=>{
+    const key='topic:'+board.source.id,row=make('div','settings-row'),label=make('div','settings-label'),button=make('button','secondary-button','管理登录');
+    label.append(make('strong','',board.source.name),sessionStatus(key));button.addEventListener('click',()=>invoke('open_topic_source',{sourceId:board.source.id}).catch(reportError));
+    row.append(platformMark(board.source.id),label,rememberControl(key),button);return row;
+  }));
 }
 
 const page=kind=>latest()?.pages?.find(p=>p.kind===kind);
-const pageTitles={overview:'数据概览',topics:'热点话题',notes:'内容表现',sources:'账号与来源',history:'同步记录',settings:'设置'};
+const pageTitles={overview:'数据概览',topics:'热点话题',notes:'内容表现',sources:'账号管理',history:'刷新记录',settings:'设置'};
 function reportError(message){$('app-error').textContent=String(message);$('app-error').hidden=false;}
 function route(){const hash=location.hash.slice(1).split('/')[0],selected=Object.prototype.hasOwnProperty.call(pageTitles,hash)?hash:'overview';currentView=selected;dock.dismiss();$('app-error').hidden=true;document.querySelectorAll('.view').forEach(n=>n.hidden=n.id!=='view-'+selected);document.querySelectorAll('[data-view]').forEach(n=>{const active=n.dataset.view===selected;n.classList.toggle('active',active);if(active)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');});$('page-title').textContent=selected==='overview'?(selectedList().length>1?'账号对比':selectedList().length?platformName(selectedList()[0].platform)+'概况':'数据概览'):pageTitles[selected];$('toolbar-title').textContent=selected==='overview'?'概览':pageTitles[selected];document.querySelector('.account-picker').hidden=['sources','history','topics','settings'].includes(selected);$('main').scrollTop=0;if(selected==='overview')requestAnimationFrame(renderTrend);if(selected==='settings')renderSettings();renderJob();}
 function numeric(metric){if(!metric||!Number.isFinite(metric.value))return '—';const text=metric.unit==='ratio'?Number((metric.value*100).toFixed(2))+'%':format(metric.value);return (metric.precision==='rounded_display'?'≈ ':'')+text;}
@@ -124,12 +153,12 @@ function renderJob(){
   $('sync-progress').value=job.progress||0;$('sync-progress').setAttribute('aria-valuetext',(job.progress||0)+'%，'+job.message);
   $('job-counter').textContent=waiting?'等待登录':working?Math.min(job.step||0,job.total||1)+'/'+(job.total||1)+' · '+(job.progress||0)+'%':['success','partial'].includes(status)?'100%':status==='error'?'未完成':status==='cancelled'?'已取消':'待开始';
   $('job-dot').className='state-dot '+(waiting||['error','partial'].includes(status)?'orange':status==='success'?'green':working?'':'muted');
-  $('refresh').hidden=currentView==='settings';$('toolbar-freshness').hidden=currentView==='settings';
+  $('refresh').hidden=currentView==='settings';$('toolbar-freshness').hidden=['settings','overview'].includes(currentView);
   $('refresh').textContent=topicMode?'↻ 刷新话题':'↻ 刷新账号数据';
   $('refresh').disabled=topicMode?working||!topicSelected.size:accountWorking||accountWaiting||!selectedList().length;
   $('check-login').hidden=topicMode||!accountWaiting;
   $('cancel').hidden=!(working||waiting);$('add-account').disabled=accountWorking||accountWaiting;
-  document.querySelectorAll('[data-account-login],[data-platform-add],.account-choice input').forEach(n=>n.disabled=accountWorking||accountWaiting);
+  document.querySelectorAll('[data-refresh-one],[data-account-login],[data-platform-add],.account-choice input').forEach(n=>n.disabled=accountWorking||accountWaiting);
   document.querySelectorAll('[data-topic-source]').forEach(n=>n.disabled=topicState.running||topicsPending);
   document.querySelectorAll('[data-session-remember]').forEach(n=>{const key=n.dataset.sessionRemember;n.disabled=pendingPreferences.has(key)||(key.startsWith('account:')?(accountWorking||accountWaiting):(topicState.running||topicsPending));});
   const connected=state.authenticated||state.sessions?.entries?.some(e=>e.target.kind==='account'&&e.preference.remember&&e.preference.status==='valid');$('account-status').hidden=topicMode||currentView==='settings';
@@ -145,7 +174,7 @@ function renderJob(){
     $('page-subtitle').textContent='';
   }else{
     const snapshot=latest();$('toolbar-freshness').textContent=snapshot?'账号同步 '+new Date(snapshot.captured_at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false}):'账号尚未同步';
-    $('page-subtitle').textContent=snapshot?'更新于 '+displayTime(snapshot.captured_at):'';
+    $('page-subtitle').textContent=currentView==='overview'&&snapshot&&selectedAccounts?.size===1?'更新于 '+shortTime(snapshot.captured_at):'';
   }
 }
 function renderTopics(){
@@ -156,20 +185,18 @@ function renderTopics(){
   $('topic-sources').replaceChildren(...boards.filter(b=>b.source.enabled).map(board=>{
     const box=make('div','topic-source-card'),top=make('div','topic-source-heading'),label=make('label'),input=make('input');input.type='checkbox';input.checked=topicSelected.has(board.source.id);input.dataset.topicSource=board.source.id;
     input.addEventListener('change',()=>{if(input.checked)topicSelected.add(board.source.id);else topicSelected.delete(board.source.id);renderJob();});
-    const title=make('strong','platform-name');title.append(platformMark(board.source.id),make('span','',board.source.name));label.append(input,title,make('span','',board.source.board));
-    const open=make('button','quiet-button','打开来源');open.dataset.topicOpenSource=board.source.id;open.addEventListener('click',()=>invoke('open_topic_source',{sourceId:board.source.id}).catch(reportError));top.append(label,open);
+    const title=make('strong','platform-name');title.append(platformMark(board.source.id),make('span','',board.source.name));label.append(input,title);
+    const open=make('button','quiet-button','↗');open.setAttribute('aria-label','打开'+board.source.name);open.title='打开'+board.source.name;open.dataset.topicOpenSource=board.source.id;open.addEventListener('click',()=>invoke('open_topic_source',{sourceId:board.source.id}).catch(reportError));top.append(label,open);
     const saved=board.data,failed=board.last_attempt?.status==='error';
-    box.append(top,make('p',failed?'topic-source-error':'',failed?board.last_attempt.message:saved?'已保存 '+saved.rows.length+' 条 · '+displayTime(saved.captured_at):'尚未采集 · 点击刷新话题'));
-    if(failed&&saved)box.append(make('small','','保留上次结果：'+displayTime(saved.captured_at)));const session=make('div','session-line');session.append(rememberControl('topic:'+board.source.id),sessionStatus('topic:'+board.source.id));box.append(session);box.title=board.source.note;return box;
+    const status=make('small',failed?'topic-source-error':'',failed?(saved?'更新失败 · 保留上次内容':'更新失败'):saved?saved.rows.length+' 条':'待刷新');status.title=failed?board.last_attempt.message:saved?'更新于 '+displayTime(saved.captured_at):'';box.append(top,status);return box;
   }));
   const rows=CreatorTopicModel.items(boards,{source:$('topic-filter').value,kind:$('topic-kind').value,query:$('topic-query').value});
   $('topic-summary').textContent=rows.length?'共 '+rows.length+' 条':'暂无结果';
   if(!rows.length){$('topic-list').replaceChildren(empty('暂无话题'));return;}
-  const t=table(['平台 / 榜单','原排名','话题 / 热门内容','热度 / 原页指标','采集时间'],rows.map(row=>{
+  const t=table(['平台','排名','标题','热度'],rows.map(row=>{
     const title=make('button','topic-title',row.title+' ↗');title.title='在默认浏览器打开：'+row.title;title.addEventListener('click',()=>invoke('open_topic',{sourceId:row.source.id,url:row.url}).catch(reportError));
-    const platform=make('div','topic-platform',row.source.name);platform.append(make('small','',row.source.kind==='topic'?'话题 · '+row.source.board:'热门内容 · '+row.source.board));
-    const timestamp=make('span',row.stale?'topic-stale':'',displayTime(row.captured_at));if(row.stale)timestamp.append(make('small','','本次失败，显示旧数据'));
-    return [platform,CreatorTopicModel.rank(row),title,CreatorTopicModel.heat(row),timestamp];
+    const platform=make('div','topic-platform',row.source.name);platform.title=row.source.board+' · '+displayTime(row.captured_at);if(row.stale)platform.append(make('small','topic-stale','上次内容'));
+    return [platform,CreatorTopicModel.rank(row),title,CreatorTopicModel.heat(row)];
   }),99);t.className='topics-table';$('topic-list').replaceChildren(t);
 }
 async function refreshTopics(){
@@ -177,26 +204,47 @@ async function refreshTopics(){
   state.topics.job={status:'running',message:'话题 · 正在后台打开所选官方榜单…',step:0,total:topicSelected.size,progress:3,updated_at:new Date().toISOString()};renderJob();
   try{await invoke('refresh_topics',{sourceIds:[...topicSelected]});}catch(error){reportError(error);}finally{topicsPending=false;await load().catch(reportError);}
 }
+const mutedSeries=new Set();
+const today=new Date(),monthStart=new Date(today);
+monthStart.setDate(today.getDate()-29);
+$('trend-from').value=CreatorCharts.localDay(monthStart);
+$('trend-to').value=CreatorCharts.localDay(today);
+for(const id of ['trend-range','trend-from','trend-to'])$(id).addEventListener('change',()=>{saveOverview();renderTrend();});
 function renderTrend(){
   const item=dashboardMetrics.find(m=>m.id===trendMetric)||dashboardMetrics.find(m=>m.key===trendMetric)||dashboardMetrics.find(m=>m.key==='views')||dashboardMetrics.find(m=>m.key==='followers')||dashboardMetrics[0],container=$('trend-chart'),select=$('trend-metric');
   const signature=JSON.stringify(dashboardMetrics.map(m=>[m.id,m.label]));
   if(select.dataset.options!==signature){select.dataset.options=signature;select.replaceChildren(...dashboardMetrics.map(m=>{const option=make('option','',m.label);option.value=m.id;return option;}));}
   select.disabled=!item;
-  if(!item){$('trend-caption').textContent='暂无可展示指标';$('trend-legend').replaceChildren();$('trend-comparability').textContent='';chartEmpty(container,'暂无可对比指标');return;}
-  trendMetric=item.id;select.value=item.id;
-  const series=item.entries.map(entry=>{
+  if(!item){$('trend-legend').replaceChildren();chartEmpty(container,'暂无可对比指标');return;}
+  select.value=item.id;
+  const range=$('trend-range').value,start=$('trend-from').value,end=$('trend-to').value;
+  $('trend-dates').hidden=range!=='custom';
+  for(const card of $('metrics').querySelectorAll('button')){
+    card.setAttribute('aria-pressed',String(card.dataset.metric===item.key));
+  }
+  const available=item.entries.map(entry=>{
     let points=CreatorCharts.trend(state.snapshots.filter(s=>s.account_id===entry.account.id),entry.id);
     if(item.multiple&&!item.stock)points=points.map(p=>p.period===entry.page.period_raw&&p.label===entry.metric.label&&p.scope===(entry.metric.metric_window||'unknown')?p:{...p,value:null});
-    return {account:entry.account,points};
-  }),all=series.flatMap(s=>s.points),valid=all.filter(p=>p.value!==null),metricLabel=item.label;
-  $('trend-comparability').textContent=item.multiple?(item.stock?'各账号最近一次记录':'同平台、同指标、同周期'):'';
-  $('trend-comparability').hidden=!item.multiple;$('trend-comparability').removeAttribute('title');
-  $('trend-caption').textContent=item.multiple?series.length+' 个账号':accountLabel(item.entries[0].account);
-  $('trend-legend').replaceChildren(...series.map(({account,points})=>{
-    const item=make('span','series-key');item.title=accountLabel(account);item.style.setProperty('--series-color',accountColor(account.id));
+    return {account:entry.account,points:CreatorCharts.inRange(points,range,start,end)};
+  });
+  if(!item.multiple||available.every(s=>mutedSeries.has(s.account.id)))mutedSeries.clear();
+  const series=available.filter(s=>!mutedSeries.has(s.account.id)),all=series.flatMap(s=>s.points),valid=all.filter(p=>p.value!==null),metricLabel=item.label;
+  $('trend-legend').hidden=!item.multiple;
+  select.hidden=dashboardMetrics.length===1;
+  document.querySelector('.trend-panel h2').textContent=select.hidden?metricLabel+'趋势':'数据趋势';
+  $('trend-legend').replaceChildren(...available.map(({account,points})=>{
+    const item=make('button','series-key');
+    item.setAttribute('aria-pressed',String(!mutedSeries.has(account.id)));
+    item.addEventListener('click',()=>{
+      if(mutedSeries.has(account.id))mutedSeries.delete(account.id);
+      else if(series.length>1)mutedSeries.add(account.id);
+      else mutedSeries.clear();
+      renderTrend();
+    });item.title=accountLabel(account);item.style.setProperty('--series-color',accountColor(account.id));
     const last=[...points].reverse().find(p=>p.value!==null);item.title+=' · '+(last?(last.label+' · '+(last.period||'周期未知')):'暂无数据');item.append(make('i'),make('span','',accountLabel(account)));return item;
   }));
-  if(!valid.length){chartEmpty(container,series.length?'等待同步':'请选择账号');return;}
+  if(range==='custom'&&(!start||!end||start>end)){chartEmpty(container,!start||!end?'请选择起止日期':'结束日期不能早于开始日期');return;}
+  if(!valid.length){chartEmpty(container,range==='all'?'等待同步':'这段时间没有记录');return;}
   const width=Math.max(300,container.clientWidth-24),height=container.clientHeight||190,left=54,right=width-12,top=12,bottom=height-30;
   const chart=svg('svg',{viewBox:'0 0 '+width+' '+height,role:'img','aria-label':metricLabel+'多账号快照对比'});
   chart.append(svg('title',{},metricLabel+' · 多账号对比'),svg('desc',{},preferences.trendType==='bar'?'按采集时间顺序等距排列，各列时间间隔不等。缺失值留空，不同统计周期的总量不可直接比较。':'按真实刷新时间对齐。缺失值留空，统计周期变化时断开曲线。不同统计周期的总量不可直接比较。'));
@@ -204,6 +252,50 @@ function renderTrend(){
   const zeroY=bottom-(0-floor)/(ceiling-floor)*(bottom-top);
   for(let i=0;i<4;i++){const y=top+i*(bottom-top)/3,label=ceiling-i*(ceiling-floor)/3;chart.append(svg('line',{x1:left,x2:right,y1:y,y2:y,stroke:'rgba(255,255,255,.08)','stroke-width':1}),svg('text',{x:left-9,y:y+4,fill:'rgba(255,255,255,.32)','font-size':10,'text-anchor':'end'},item.entries[0].metric.unit==='ratio'?Number((label*100).toFixed(1))+'%':Math.abs(label)>=10000?Number((label/10000).toFixed(1))+'万':Number(label.toPrecision(3))));}
   const times=all.map(p=>Date.parse(p.time)).filter(Number.isFinite),uniqueTimes=[...new Set(times)].sort((a,b)=>a-b),min=Math.min(...times),max=Math.max(...times),columnWidth=(right-left)/uniqueTimes.length,x=time=>preferences.trendType==='bar'?left+(uniqueTimes.indexOf(Date.parse(time))+.5)*columnWidth:max===min?(left+right)/2:left+(Date.parse(time)-min)/(max-min)*(right-left);
+  const markers=svg('g',{'class':'trend-markers'}),tooltip=make('div','chart-tooltip');tooltip.hidden=true;tooltip.setAttribute('role','tooltip');
+  const guide=svg('line',{class:'trend-guide',y1:top,y2:bottom,stroke:'rgba(255,255,255,.36)','stroke-dasharray':'3 4','pointer-events':'none',visibility:'hidden'});
+  const targets=[];
+  let active=null;
+  const hideTooltip=()=>{active=null;tooltip.hidden=true;guide.setAttribute('visibility','hidden');};
+  const showTooltip=(target,account,p)=>{
+    if(active===p)return;
+    active=p;
+    const px=x(p.time);
+    guide.setAttribute('x1',px);guide.setAttribute('x2',px);guide.setAttribute('visibility','visible');
+    tooltip.replaceChildren(make('strong','',metricLabel+' · '+displayTime(p.time)));
+    for(const s of series){
+      const match=s.account.id===account.id?p:CreatorCharts.nearestOnDay(s.points,p.time);
+      const row=make('div','trend-tip-row'),name=make('span','chart-tooltip-account',accountLabel(s.account));
+      name.style.setProperty('--series-color',accountColor(s.account.id));
+      const value=match?.value==null?'—':(match.precision==='rounded_display'?'≈':'')+(match.raw||numeric({value:match.value,unit:item.entries[0].metric.unit}));
+      row.append(name,make('time','',match?new Date(match.time).toLocaleTimeString('zh-CN',{hour12:false}):''),make('b','',value));
+      tooltip.append(row);
+    }
+    if(!item.stock&&p.period)tooltip.append(make('small','',p.period));
+    tooltip.hidden=false;
+    const bounds=container.getBoundingClientRect(),point=target.getBoundingClientRect();
+    const center=point.left-bounds.left+point.width/2;
+    const offset=center+16+tooltip.offsetWidth<bounds.width?center+16:center-16-tooltip.offsetWidth;
+    tooltip.style.left=Math.max(4,offset)+'px';
+    tooltip.style.top=Math.max(4,Math.min(point.top-bounds.top+point.height/2-tooltip.offsetHeight/2,bounds.height-tooltip.offsetHeight-4))+'px';
+  };
+  function inspect(event){
+    const matrix=chart.getScreenCTM();
+    if(!matrix)return;
+    const cursor=new DOMPoint(event.clientX,event.clientY).matrixTransform(matrix.inverse());
+    if(cursor.x<left-10||cursor.x>right+10||cursor.y<top-10||cursor.y>bottom+10)return hideTooltip();
+    let best,score=Infinity;
+    for(const t of targets){
+      const dx=Math.abs(cursor.x-t.px),dy=Math.abs(cursor.y-t.py);
+      const d=dx+Math.min(10,dy*.25);
+      if(d<score){score=d;best=t;}
+    }
+    if(best)showTooltip(best.marker,best.account,best.p);
+  }
+  chart.addEventListener('pointermove',inspect);
+  chart.addEventListener('pointerdown',inspect);
+  chart.addEventListener('pointerleave',hideTooltip);
+  chart.addEventListener('pointercancel',hideTooltip);
   series.forEach(({account,points})=>{
     const color=accountColor(account.id);let segment=[],previousPeriod=undefined;
     const flush=()=>{
@@ -218,12 +310,36 @@ function renderTrend(){
       const px=x(p.time),py=bottom-(p.value-floor)/(ceiling-floor)*(bottom-top);segment.push(px+','+py);
       const index=series.findIndex(s=>s.account.id===account.id),barWidth=Math.max(.5,Math.min(22,columnWidth*.7/series.length));
       const circle=preferences.trendType==='bar'?svg('rect',{x:px+(index-(series.length-1)/2)*barWidth-barWidth/2,y:Math.min(py,zeroY),width:barWidth,height:Math.max(p.value===0?1:0,Math.abs(zeroY-py)),rx:1,fill:color,tabindex:0}):svg('circle',{cx:px,cy:py,r:preferences.trendType==='scatter'?4.5:3.5,fill:color,stroke:'#2c2c2e','stroke-width':1,tabindex:0});
-      const description=accountLabel(account)+'，'+displayTime(p.time)+'，'+metricLabel+' '+(p.raw||format(p.value))+'，原指标 '+p.label+'，统计周期 '+(p.period||'未知');circle.setAttribute('aria-label',description);circle.append(svg('title',{},description));chart.append(circle);if(preferences.labels)chart.append(svg('text',{x:px,y:Math.max(10,py-8),fill:color,'font-size':10,'text-anchor':'middle'},(p.precision==='rounded_display'?'≈':'')+(p.raw||format(p.value))));
+      const description=accountLabel(account)+'，'+displayTime(p.time)+'，'+metricLabel+' '+(p.raw||format(p.value))+'，原指标 '+p.label+'，统计周期 '+(p.period||'未知');
+      circle.removeAttribute('tabindex');
+      const marker=svg('g',{'class':'trend-marker',tabindex:0,'aria-label':description});
+      if(preferences.trendType!=='bar')marker.append(svg('circle',{cx:px,cy:py,r:12,fill:'transparent','class':'trend-hit-area'}));
+      marker.append(circle);
+      targets.push({marker,account,p,px:preferences.trendType==='bar'?px+(index-(series.length-1)/2)*barWidth:px,py});
+      marker.addEventListener('focus',()=>{if(marker.matches(':focus-visible'))showTooltip(marker,account,p);});
+      marker.addEventListener('blur',hideTooltip);
+
+      marker.addEventListener('keydown',event=>{if(event.key==='Escape'){event.stopPropagation();hideTooltip();}});
+      markers.append(marker);if(preferences.labels)chart.append(svg('text',{class:'point-label',x:px,y:Math.max(10,py-8),fill:color,'font-size':10,'text-anchor':'middle','pointer-events':'none'},(p.precision==='rounded_display'?'≈':'')+(p.raw||format(p.value))));
     });flush();
   });
   const ticks=preferences.trendType==='bar'?[...new Set([uniqueTimes[0],uniqueTimes[Math.floor((uniqueTimes.length-1)/2)],uniqueTimes.at(-1)])]:max===min?[min]:[min,min+(max-min)/2,max];
-  ticks.forEach(time=>{const date=new Date(time),label=date.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false});const text=svg('text',{x:x(date.toISOString()),y:height-8,fill:'rgba(255,255,255,.32)','font-size':10,'text-anchor':'middle'},label);text.append(svg('title',{},displayTime(time)));chart.append(text);});
-  container.replaceChildren(chart);
+  ticks.forEach(time=>{const date=new Date(time),label=new Date(min).toDateString()!==new Date(max).toDateString()?date.toLocaleDateString('zh-CN',{month:'numeric',day:'numeric'}):date.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false});const text=svg('text',{x:x(date.toISOString()),y:height-8,fill:'rgba(255,255,255,.32)','font-size':10,'text-anchor':'middle'},label);text.append(svg('title',{},displayTime(time)));chart.append(text);});
+  chart.append(guide,markers);container.replaceChildren(chart,tooltip);
+  if(preferences.labels&&container.clientWidth){
+    const occupied=[];
+    const labels=[...chart.querySelectorAll('.point-label')].map(node=>({node,b:node.getBBox()}));
+    for(const {node,b} of labels.reverse()){
+      const x=Math.max(left,Math.min(width-b.width,b.x));
+      const y=b.y;
+      if(occupied.some(r=>x<r.right+5&&x+b.width>r.x-5&&y<r.bottom+3&&y+b.height>r.y-3)){
+        node.remove();
+        continue;
+      }
+      node.setAttribute('x',x+b.width/2);
+      occupied.push({x,y,right:x+b.width,bottom:y+b.height});
+    }
+  }
 }
 function renderComposition(){
   const notes=selectedNotes(),parts=CreatorCharts.composition(notes),known=parts.filter(p=>p.value!==null),total=known.reduce((s,p)=>s+p.value,0),container=$('composition-chart');
@@ -240,83 +356,100 @@ function renderComposition(){
   const legend=make('div','composition-legend');parts.forEach((p,i)=>{const row=make('div','legend-row'),swatch=make('i','legend-swatch');swatch.style.background=colors[i];row.append(swatch,make('span','',p.label),make('strong','',p.value===null?'—':format(p.value)+(p.partial?'*':'')));legend.append(row);});container.replaceChildren(wrap,legend);
   if(parts.some(p=>p.partial||p.value===null))container.title='含缺失指标；只汇总已读取值，未将缺失项补零。';else container.removeAttribute('title');
 }
-function renderRanking(){
-  const notes={notes:selectedNotes()},ranked=CreatorCharts.ranking(notes.notes,preferences.rankingLimit),container=$('note-chart');
-  $('note-chart-caption').textContent=notes?`当前页 · 前 ${ranked.length} 条`:'当前筛选、当前页';
-  if(!ranked.length){chartEmpty(container,'暂无笔记数据');return;}
-  const max=Math.max(1,...ranked.map(n=>n.value));container.replaceChildren(...ranked.map(n=>{const row=make('div','note-bar-row'),title=make('span','note-bar-title',n.title);title.title=n.title;const bar=svg('svg',{viewBox:'0 0 100 5',preserveAspectRatio:'none',role:'img','aria-label':n.title+'，观看 '+(n.raw||n.value)});bar.append(svg('rect',{x:0,y:0,width:100,height:5,rx:2,fill:'rgba(255,255,255,.04)'}),svg('rect',{x:0,y:0,width:n.value/max*100,height:5,rx:2,fill:preferences.rankingColor}));row.append(title,bar,make('span','note-bar-value',(n.precision==='rounded_display'?'≈ ':'')+format(n.value)));return row;}));
+const workFields=[['views','观看 / 播放'],['likes','点赞'],['comments','评论'],['favorites','收藏'],['shares','分享'],['coins','投币'],['danmaku','弹幕']];
+let workRows=[],workColumns=[];
+function renderWorks(){
+  const output=$('notes-table'),rows=CreatorCharts.filterWorks(workRows,$('work-query').value,$('work-sort').value);
+  $('work-tools').hidden=!workRows.length;
+  $('notes-source').textContent=workRows.length?'当前页 '+rows.length+' 条':'';
+  if(!workRows.length){output.replaceChildren();return;}
+  if(!rows.length){output.replaceChildren(empty('没有匹配的作品'));return;}
+  const multiple=selectedList().length>1;
+  output.replaceChildren(table(['作品',...workColumns.map(c=>c[1])],rows.map(({note,account,before})=>{
+    const title=make('div','note-title',note.title);
+    title.append(make('small','',[multiple?accountLabel(account):'',note.published_at_raw].filter(Boolean).join(' · ')));
+    const cells=workColumns.map(([key])=>{
+      const metric=note[key],old=before?.[key],cell=make('span','work-value',numeric(metric));
+      if(!Number.isFinite(metric?.value)||!Number.isFinite(old?.value)||old.unit!==metric.unit||old.precision==='rounded_display'||metric.precision==='rounded_display')return cell;
+      const diff=metric.value-old.value;
+      if(diff){
+        const change=make('small',diff>0?'gain':'loss',(diff>0?'↑ ':'↓ ')+format(Math.abs(diff)));
+        change.title='上次刷新 '+numeric(old);cell.append(change);
+      }
+      return cell;
+    });
+    return [title,...cells];
+  })));
 }
-
-let refreshComparisonAccount=null;
-function renderRefreshComparison(){
-  const accounts=selectedList(),select=$('refresh-comparison-account');
-  if(!accounts.some(a=>a.id===refreshComparisonAccount))refreshComparisonAccount=accounts.find(a=>a.platform==='douyin')?.id||accounts[0]?.id||null;
-  select.replaceChildren(...accounts.map(a=>{const option=make('option','',accountLabel(a));option.value=a.id;return option;}));select.value=refreshComparisonAccount||'';select.disabled=!accounts.length;
-  const result=CreatorCharts.refreshComparison(state.snapshots,refreshComparisonAccount),container=$('refresh-comparison-table');
-  $('refresh-comparison-times').textContent=result.current?'本次 '+displayTime(result.current.created_at)+(result.previous?' · 上次 '+displayTime(result.previous.created_at):' · 首次快照，等待下次刷新'):'每个账号独立比较最近两次已保存快照。';
-  if(!result.rows.length){container.replaceChildren(empty(accounts.length?'暂无可对比指标':'请选择账号'));return;}
-  container.replaceChildren(table(['指标','本次','上次','差值'],result.rows.map(row=>{
-    const name=make('div','refresh-metric-name',row.label);name.title=({account:'账号概览',fans:'粉丝概览',overview:'首页概览',content:'稿件数量'}[row.kind]||row.kind);
-    let delta='—';if(row.delta!==null){const ratio=row.current.unit==='ratio',change=ratio?row.delta*100:row.delta;delta=(row.approximate?'≈ ':'')+(change>0?'+':'')+format(Number(change.toFixed(6)))+(ratio?' 个百分点':row.current.unit==='seconds'?' 秒':'');if(row.percent!==null)delta+='（'+(row.percent>0?'+':'')+format(row.percent)+'%）';}
-    const difference=make('span','refresh-delta '+(row.delta>0?'positive':row.delta<0?'negative':'neutral'),delta);difference.title=row.reason;
-    return [name,numeric(row.current)+(row.current?.unit==='seconds'?' 秒':''),numeric(row.previous)+(row.previous?.unit==='seconds'?' 秒':''),difference];
-  }),99));
-}
-$('refresh-comparison-account').addEventListener('change',event=>{refreshComparisonAccount=event.target.value;renderRefreshComparison();});
-
-function renderMetricDictionary(){
-  const rows=selectedList().flatMap(account=>{const snapshot=CreatorCharts.latestByAccount(state.snapshots,[account.id])[0];return (snapshot?.payload?.pages||[]).flatMap(page=>Object.entries(page.metrics||{}).map(([key,metric])=>{
-    const item=CreatorMetrics.describe(account.platform,page,key,metric,snapshot.created_at),name=make('div','metric-definition-name',item.label);name.append(make('small','',item.kind));
-    const period=make('div','metric-definition-period',item.periodLabel);period.append(make('small','',({current_visible_overview:'当前可见首页概览',current_page:'当前页',current_visible_page:'当前可见内容页',current_default_period:'后台当前默认范围'}[item.coverage]||'范围待确认')));
-    const evidence=make('div','metric-definition-evidence',metric.precision==='rounded_display'?'近似显示值':metric.precision==='display_value'?'按页面显示读取':'精度待确认');evidence.append(make('small','',item.capturedAt?displayTime(item.capturedAt):'采集时间待确认'));
-    const note=make('div','metric-definition-note',item.note);if(item.source){const source=make('small','',item.source);source.title=item.source;note.append(source);}
-    return [accountLabel(account),name,numeric(metric)+(metric.unit==='seconds'?' 秒':''),period,evidence,note];
-  }));});
-  $('metric-dictionary-summary').textContent='指标说明';$('metric-dictionary-table').replaceChildren(rows.length?table(['平台 / 账号','原始指标 / 分类','当前值','统计周期 / 范围','精度 / 采集时间','含义与来源'],rows,99):empty('尚无指标口径','采集到真实数据后，展示原始名称、来源、范围和精度。'));
-}
+$('work-query').addEventListener('input',renderWorks);
+$('work-sort').addEventListener('change',renderWorks);
 function renderData(){
   renderAccounts();
-  const snapshot=latest(),account=page('account'),fans=page('fans'),notes=selectedSnapshots().some(s=>s.payload.pages.some(p=>p.kind==='notes'))?{notes:selectedNotes()}:null,m=account?.metrics||{},f=fans?.metrics||{};
-  $('toolbar-freshness').textContent=snapshot?'上次同步 '+new Date(snapshot.captured_at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false}):'尚未同步';
-  $('page-subtitle').textContent=snapshot?'更新于 '+displayTime(snapshot.captured_at):'';
-  dashboardMetrics=CreatorMetrics.dashboard(selectedList(),selectedSnapshots()).filter(item=>CreatorPreferences.isVisible(preferences,item.key));
+  const chosen=selectedList(),snapshots=selectedSnapshots();
+  const comparisons=new Map(chosen.map(a=>[a.id,CreatorCharts.refreshComparison(state.snapshots,a.id)]));
+  dashboardMetrics=CreatorMetrics.dashboard(chosen,snapshots).filter(item=>CreatorPreferences.isVisible(preferences,item.key)).map(item=>({...item,label:item.stock?'粉丝':CreatorMetrics.definitions[item.entries[0].field]?.[0]||item.label}));
   if(currentView==='overview')$('page-title').textContent=selectedList().length>1?'账号对比':selectedList().length?platformName(selectedList()[0].platform)+'概况':'数据概览';
-  document.querySelector('.trend-panel h2').textContent=selectedList().length>1?'指标对比':'数据趋势';
-  $('metrics').replaceChildren(...dashboardMetrics.map(item=>{
-    const box=make('div','metric');box.dataset.metric=item.key;box.append(make('div','metric-label',item.label));
-    if(item.multiple){item.entries.forEach(({account,metric,page,snapshot})=>{
-      const row=make('div','metric-account');row.style.setProperty('--series-color',accountColor(account.id));row.title=accountLabel(account)+' · '+(page.period_raw||'总数 / 周期待确认')+' · '+displayTime(snapshot.created_at);
-      row.append(make('i'),make('span','',accountLabel(account)),make('strong','',numeric(metric)+(metric.unit==='seconds'?' 秒':'')));box.append(row);
-    });}else{
-      const {metric,page}=item.entries[0],number=make('div','metric-value',numeric(metric));if(metric.unit==='seconds')number.append(make('small','','秒'));
-      box.append(number,make('div','metric-caption',item.stock?'当前总数':page.period_raw||'周期待确认'));
+  const periods=new Set(dashboardMetrics.filter(m=>!m.stock).flatMap(m=>m.entries.map(e=>e.page.period_raw)));
+  const sharedPeriod=periods.size===1?[...periods][0]:null;
+  const cards=dashboardMetrics.flatMap(item=>item.entries.map(entry=>{
+    const {metric,page,account,snapshot}=entry;
+    const interactive=CreatorPreferences.isVisible(preferences,'trend')&&dashboardMetrics.length>1;
+    const box=make(interactive?'button':'div','metric'),label=make('div','metric-label',item.label);
+    box.dataset.metric=item.key;
+    if(interactive){
+      box.setAttribute('aria-controls','trend-chart');
+      box.addEventListener('click',()=>{trendMetric=item.key;saveOverview();renderTrend();});
     }
+    if(item.multiple){
+      label.prepend(make('i'),make('span','',accountLabel(account)));
+      label.style.setProperty('--series-color',accountColor(account.id));
+    }
+    const number=make('div','metric-value',numeric(metric));
+    if(metric.unit==='seconds')number.append(make('small','','秒'));
+    box.title=[accountLabel(account),metric.label,page.period_raw,displayTime(snapshot.created_at)].filter(Boolean).join(' · ');
+    box.append(label,number);
+    const result=comparisons.get(account.id),change=result.rows.find(row=>row.key===entry.id);
+    if(Number.isFinite(change?.delta)&&change.delta!==0){
+      const delta=change.delta,ratio=metric.unit==='ratio',amount=Math.abs(ratio?delta*100:delta);
+      const text=(delta>0?'↑ ':'↓ ')+(change.approximate?'≈':'')+(amount<.01?'<0.01':format(amount))+(ratio?' 个百分点':metric.unit==='seconds'?' 秒':'');
+      const caption=make('small',delta>0?'gain':'loss',text);
+      caption.title='较上次刷新 '+displayTime(result.previous.created_at);
+      number.append(caption);
+    }
+    if(item.multiple)box.append(make('time','metric-caption','更新于 '+shortTime(snapshot.created_at)));
+    if(!item.stock&&page.period_raw&&!sharedPeriod)box.append(make('div','metric-caption',page.period_raw));
     return box;
   }));
+  $('metrics').replaceChildren(...cards);
+  $('metric-period').textContent=sharedPeriod||'';
+  $('metric-period').hidden=!sharedPeriod;
   renderDisplayVisibility();
-  $('period').textContent=selectedList().length>1?'各账号统计周期见图例；周期不同请勿直接比较':account?.period_raw?'账号统计周期：'+account.period_raw:'统计周期：等待首次读取';$('coverage').textContent=selectedList().length>1?selectedSnapshots().length+'/'+selectedList().length+' 个账号有真实数据':snapshot?'最近读取 '+snapshot.pages.length+'/'+(snapshot.expected_pages||3)+' 个页面':'尚无真实快照';
-  const warnings=[...(snapshot?.errors||[]).map(e=>e.message),...(account?.warnings||[]),...selectedSnapshots().flatMap(s=>s.payload.pages.flatMap(p=>p.warnings||[]))];$('capture-warnings').hidden=!warnings.length;
-  const warningList=make('ul');warnings.forEach(w=>warningList.append(make('li','',w)));$('warning-content').replaceChildren(warningList);
-  const contents=CreatorCharts.contentSummary(selectedList(),state.snapshots),verifiedEmpty=contents.length>0&&contents.every(c=>c.status==='confirmed_empty');
+  const contents=CreatorCharts.contentSummary(chosen,state.snapshots);
   const statusText={confirmed_empty:'暂无作品',counts_and_page:'已更新',summary_only:'仅数量',current_page:'当前页',unavailable:'未获取'};
-  $('notes-source').textContent=contents.length===1?accountLabel(contents[0].account):contents.length?contents.length+' 个账号':'';
-  const contentColumns=[['posts_total','作品数'],['posts_published','已发布'],['posts_pending','审核中 / 进行中'],['posts_rejected','未通过']].filter(([key])=>key==='posts_total'||contents.some(c=>Number.isFinite(c.metrics[key]?.value)));
-  $('content-summary').replaceChildren(contents.length?table(['账号',...contentColumns.map(c=>c[1]),'状态'],contents.map(c=>[accountLabel(c.account),...contentColumns.map(([key])=>{const metric=c.metrics[key],cell=make('span','',numeric(metric));cell.title=metric?metric.label+' · '+(c.page?.url||'')+' · '+displayTime(c.page.captured_at):'官方未提供或本次未读取，未补零';return cell;}),statusText[c.status]])):empty('请选择账号'));
-  if(notes?.notes?.length)$('notes-table').replaceChildren(table(['笔记','曝光','观看','点击率','点赞','评论','收藏','涨粉'],notes.notes.map(n=>{const title=make('div','note-title',n.title);title.append(make('small','',n.published_at_raw));return [title,...['impressions','views','cover_ctr','likes','comments','favorites','followers_gained'].map(k=>numeric(n[k]))];})));
-  else $('notes-table').replaceChildren(empty(verifiedEmpty?'暂无作品':notes?'当前筛选无内容':'暂无作品明细'));
-  if(state.snapshots.length)$('history-table').replaceChildren(table(['账号','同步时间','状态','成功页面','详情'],state.snapshots.map(s=>{const details=make('details');details.append(make('summary','','查看来源'),make('pre','',JSON.stringify(s.payload,null,2)));return [state.accounts.find(a=>a.id===s.account_id)?accountLabel(state.accounts.find(a=>a.id===s.account_id)):s.account_id,displayTime(s.created_at),s.payload.status==='partial'?'部分成功':'同步完成',s.payload.pages.map(p=>({account:'账号',notes:'内容',content:'稿件数量',fans:'粉丝',overview:'首页概览'}[p.kind])).join(' / '),details];}),99));
+
+  const contentColumns=[['posts_total','作品数'],['posts_published','已发布'],['posts_pending','审核中 / 进行中'],['posts_rejected','未通过']].filter(([key])=>contents.some(c=>Number.isFinite(c.metrics[key]?.value)));
+  $('content-summary').replaceChildren(contents.length?table(['账号',...contentColumns.map(c=>c[1]),'状态'],contents.map(c=>[accountLabel(c.account),...contentColumns.map(([key])=>{const metric=c.metrics[key],cell=make('span','',numeric(metric));cell.title=metric?metric.label+' · '+(c.page?.url||'')+' · '+displayTime(c.page.captured_at):'官方未提供或本次未读取，未补零';return cell;}),c.notes.length?c.notes.length+' 条明细':statusText[c.status]])):empty('请选择账号'));
+  workRows=CreatorCharts.workRows(chosen,state.snapshots);
+  const sort=$('work-sort'),prior=sort.value;
+  workColumns=workFields.filter(([key])=>workRows.some(({note})=>Number.isFinite(note[key]?.value)));
+  sort.replaceChildren(...[['default','默认顺序'],...workColumns].map(([key,name])=>{
+    const option=make('option','',key==='default'?name:name+'从高到低');option.value=key;return option;
+  }));
+  if(workColumns.some(([key])=>key===prior))sort.value=prior;
+  renderWorks();
+  if(state.snapshots.length)$('history-table').replaceChildren(table(['账号','刷新时间','结果'],state.snapshots.map(s=>[state.accounts.find(a=>a.id===s.account_id)?accountLabel(state.accounts.find(a=>a.id===s.account_id)):s.account_id,displayTime(s.created_at),s.payload.status==='partial'?'部分更新':'已更新']),99));
   else $('history-table').replaceChildren(empty('暂无同步记录'));
-  $('storage-path').textContent=state.data_path||'等待应用初始化';renderTrend();renderComposition();renderRanking();renderRefreshComparison();renderMetricDictionary();
+  $('storage-path').textContent=state.data_path||'等待应用初始化';renderTrend();renderComposition();
 }
 async function load(){
-  state=await invoke('get_state');loginPrompt.sync([...(state.topics?.login_notices||[]),...(state.sessions?.login_notices||[])]);if(currentView!=='topics'&&state.job.status==='partial')reportError(state.job.message);if(selectedAccounts===null)selectedAccounts=new Set(state.accounts.map(a=>a.id));
+  state=await invoke('get_state');loginPrompt.sync([...(state.topics?.login_notices||[]),...(state.sessions?.login_notices||[])]);if(currentView!=='topics'&&state.job.status==='partial')reportError(state.job.message);if(selectedAccounts===null)restoreOverview();
   const key=JSON.stringify([state.snapshots.map(s=>s.id),state.accounts,state.platforms,state.sessions]);if(key!==renderedData){renderedData=key;renderData();}const topicKey=JSON.stringify([state.topics,state.sessions]);if(topicKey!==renderedTopics){renderedTopics=topicKey;renderTopics();}renderJob();
 }
 async function connect(accountId){if(state.running||requestPending||state.job.status==='waiting_login')return;startDock();try{$('app-error').hidden=true;await invoke('connect_platform',{accountId});await load();}catch(error){reportError(error);dock.dismiss();}}
-async function refresh(){
-  if(state.running||requestPending||state.job.status==='waiting_login'||!selectedList().length)return;
-  requestPending=true;startDock();$('app-error').hidden=true;state.job={status:'running',message:'正在后台连接所选账号…',step:0,total:selectedList().length*3,progress:3,updated_at:new Date().toISOString()};renderJob();
-  try{await invoke('refresh_data',{accountIds:selectedIds()});}catch(error){await load().catch(()=>{});if(state.job.status!=='waiting_login')reportError(error);}finally{requestPending=false;await load().catch(reportError);}
+async function refresh(accountIds=selectedIds()){
+  if(state.running||requestPending||state.job.status==='waiting_login'||!accountIds.length)return;
+  requestPending=true;startDock();$('app-error').hidden=true;state.job={status:'running',message:accountIds.length===1?'正在刷新 '+accountLabel(state.accounts.find(a=>a.id===accountIds[0])):'正在后台连接所选账号…',step:0,total:accountIds.length*3,progress:3,updated_at:new Date().toISOString()};renderJob();
+  try{await invoke('refresh_data',{accountIds});}catch(error){await load().catch(()=>{});if(state.job.status!=='waiting_login')reportError(error);}finally{requestPending=false;await load().catch(reportError);}
 }
 $('refresh').addEventListener('click',()=>currentView==='topics'?refreshTopics():refresh());
 $('check-login').addEventListener('click',async()=>{const button=$('check-login');button.disabled=true;try{await invoke('check_platform_login');await load();}catch(error){reportError(error);}finally{button.disabled=false;}});
@@ -334,10 +467,10 @@ $('account-form').addEventListener('submit',async event=>{
   event.preventDefault();if($('save-account').disabled)return;$('save-account').disabled=true;
   try{
     const account=await invoke('add_account',{name:$('account-name').value,platform:$('account-platform').value,rememberLogin:$('account-remember').checked});
-    selectedAccounts.add(account.id);$('account-dialog').close();await load();await connect(account.id);
+    selectedAccounts.add(account.id);saveOverview();$('account-dialog').close();await load();await connect(account.id);
   }catch(error){$('account-form-error').textContent=String(error);$('account-form-error').hidden=false;}finally{$('save-account').disabled=false;}
 });
-$('trend-metric').addEventListener('change',event=>{trendMetric=event.target.value;renderTrend();});window.addEventListener('hashchange',route);
+$('trend-metric').addEventListener('change',event=>{trendMetric=dashboardMetrics.find(m=>m.id===event.target.value)?.key||'views';saveOverview();renderTrend();});window.addEventListener('hashchange',route);
 let resizeFrame=0,lastPlotWidth=0;
 new ResizeObserver(entries=>{const width=Math.round(entries[0].contentRect.width);if(width===lastPlotWidth)return;lastPlotWidth=width;if(width===0)return;cancelAnimationFrame(resizeFrame);resizeFrame=requestAnimationFrame(renderTrend);}).observe($('trend-chart'));
 setInterval(async()=>{if(polling||!window.__TAURI__)return;polling=true;try{await load();}catch(_){}finally{polling=false;}},800);
@@ -357,19 +490,21 @@ function colorControl(label,value,onChange){
 }
 function renderDisplayVisibility(){
   const visible=key=>CreatorPreferences.isVisible(preferences,key),root=$('view-overview'),single=selectedList().length===1,hasNotes=single&&selectedNotes().length>0;
-  const panels={trend:['.trend-panel',dashboardMetrics.length>0],composition:['.composition-panel',hasNotes],refreshComparison:['.refresh-comparison-panel',single&&dashboardMetrics.length>0],platformComparison:['.comparison-panel',single&&dashboardMetrics.length>0],dictionary:['.metric-dictionary',single&&dashboardMetrics.length>0],ranking:['.notes-panel',hasNotes]};
+  const panels={trend:['.trend-panel',dashboardMetrics.length>0],composition:['.composition-panel',hasNotes]};
   for(const [key,[selector,available]] of Object.entries(panels))root.querySelector(selector).hidden=!available||!visible(key);
   const trendShown=!root.querySelector('.trend-panel').hidden,compositionShown=!root.querySelector('.composition-panel').hidden;
   root.querySelector('.chart-grid').hidden=!trendShown&&!compositionShown;
   root.querySelector('.chart-grid').classList.toggle('single-chart',trendShown!==compositionShown);
-  root.querySelector('.chart-customize-line').hidden=!trendShown&&!compositionShown&&!hasNotes;
+  const heading=root.querySelector(trendShown?'.trend-panel .trend-tools':'.composition-panel .panel-heading');
+  if($('customize-charts').parentElement!==heading)heading.append($('customize-charts'));
   $('metrics').hidden=!dashboardMetrics.length;
   $('display-empty').hidden=dashboardMetrics.length>0;
   $('display-empty').textContent=!selectedList().length?'请选择账号':single?'暂无数据':'暂无可对比指标';
 }
 function renderDisplaySettings(){
   const group=$('display-options');group.hidden=!preferences.customDisplay;
-  group.replaceChildren(make('legend','','概览展示内容'),...Object.entries(CreatorPreferences.displayOptions).map(([key,title])=>{
+  const available=new Set(['trend','composition',...state.accounts.flatMap(account=>CreatorMetrics.dashboard([account],CreatorCharts.latestByAccount(state.snapshots,[account.id])).map(item=>item.key))]);
+  group.replaceChildren(make('legend','','选择展示的数据'),...Object.entries(CreatorPreferences.displayOptions).filter(([key])=>available.has(key)).map(([key,title])=>{
     const label=make('label','display-option'),input=make('input','preference-toggle');input.type='checkbox';input.checked=preferences.displayItems[key];input.setAttribute('aria-label','展示'+title);
     input.addEventListener('change',()=>preferenceChanged({displayItems:{...preferences.displayItems,[key]:input.checked}}));label.append(make('span','',title),input);return label;
   }));
@@ -378,10 +513,9 @@ function renderSettings(){
   const privacy=location.hash==='#settings/privacy';$('settings-general').hidden=privacy;$('settings-privacy').hidden=!privacy;
   document.querySelectorAll('[data-settings-tab]').forEach(n=>{const active=(n.dataset.settingsTab==='privacy')===privacy;n.classList.toggle('active',active);if(active)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');});
   $('feature-settings').replaceChildren(
-    settingRow('自定义数据展示','开启后选择概览中显示的指标与图表；关闭则展示全部，保留你的选择。',toggleControl('customDisplay','自定义数据展示')),
+    settingRow('自定义数据展示','选择想看的数据；关闭后只显示常用数据。',toggleControl('customDisplay','自定义数据展示')),
     settingRow('默认启动页面','下次打开应用时进入所选页面。',selectControl('默认启动页面',Object.entries(pageTitles).map(([id,name])=>[id,name]),preferences.startView,v=>preferenceChanged({startView:v}))),
     settingRow('图表数值标签','在账号对比图中直接显示已读取数值。',toggleControl('labels','显示图表数值标签')),
-    settingRow('内容排行条数','仅限所选账号已采集的当前页，不会增加采集范围。',selectControl('内容排行条数',[5,10,20].map(n=>[n,'前 '+n+' 条']),preferences.rankingLimit,v=>preferenceChanged({rankingLimit:Number(v)}))),
     settingRow('减少动画','减少界面过渡；系统的减少动态效果设置仍然优先。',toggleControl('reduceMotion','减少动画')),
     settingRow('完成后自动收起进度','关闭后保留完成结果，可点击“收起”隐藏；错误提示始终保留。',toggleControl('autoHideProgress','完成后自动收起进度'))
   );
@@ -398,7 +532,7 @@ function openChartSettings(){
   if(!state.accounts.length)accountColors.append(make('p','settings-intro','添加账号后可设置各账号颜色。'));
   const interactionHeading=make('h3','','互动指标配色'),interactionColors=make('div','color-options');
   ['点赞','评论','收藏','分享'].forEach((name,i)=>{const row=make('label','color-option');row.append(colorControl(name+'配色',preferences.interactionColors[i],c=>{const colors=[...preferences.interactionColors];colors[i]=c;preferenceChanged({interactionColors:colors});}),make('span','',name));interactionColors.append(row);});
-  controls.append(accountHeading,accountColors,interactionHeading,interactionColors,settingRow('内容排行配色','应用于首页笔记表现图。',colorControl('内容排行配色',preferences.rankingColor,c=>preferenceChanged({rankingColor:c}))));
+  controls.append(accountHeading,accountColors,interactionHeading,interactionColors);
   renderChartPreview();$('chart-save-status').textContent='';if(!$('chart-dialog').open)$('chart-dialog').showModal();
 }
 ['customize-charts','settings-customize'].forEach(id=>$(id).addEventListener('click',openChartSettings));

@@ -59,7 +59,7 @@ const CSS=`
 .stage{position:absolute;left:50%;top:50%;width:1440px;height:1440px;transform-origin:center;pointer-events:none}
 .breath{position:absolute;inset:0;transform-origin:720px 720px;will-change:transform}
 button{position:absolute;left:720px;top:720px;transform:translate(-50%,-50%);width:608px;height:368px;border:0;border-radius:184px;background:#efefef;padding:0;cursor:pointer;appearance:none;-webkit-appearance:none;pointer-events:auto;-webkit-tap-highlight-color:transparent;outline:none;color:#666}
-button:focus-visible{outline:10px solid #2478ce;outline-offset:16px}
+button:focus-visible{outline:none;filter:brightness(.82)}
 .dot{position:absolute;top:680px;width:80px;height:80px;border-radius:50%;background:#9f9f9f;pointer-events:none;will-change:opacity,transform}
 .emoji{position:absolute;left:417px;top:625px;width:190px;height:190px;background-image:url("${ATLAS}");background-size:2850px 190px;background-repeat:no-repeat;pointer-events:none;transform-origin:center;will-change:transform,opacity,filter}
 .live{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}

@@ -4,8 +4,15 @@
   function safeSnapshot(snapshot){
     const platform=snapshot?.payload?.platform,pages=snapshot?.payload?.pages||[];
     const invalid=p=>platform==='douyin'?p.kind==='overview'&&p.validation==='visible_label_value_only':platform==='bilibili'&&p.validation==='scoped_visible_fields_v2'&&/^https:\/\/member\.bilibili\.com\/york\//.test(p.url||'');
-    if(!pages.some(invalid))return snapshot;
-    return {...snapshot,payload:{...snapshot.payload,pages:pages.map(p=>invalid(p)?{...p,metrics:{},warnings:[...(p.warnings||[]),'旧版采集区域或账号上下文未核实，请重新刷新；旧记录不参与分析。']}:p)}};
+    const unreliable=p=>platform==='douyin'&&p.kind==='account'&&p.metrics?.comments?.value<0;
+    if(!pages.some(p=>invalid(p)||unreliable(p)))return snapshot;
+    const clean=p=>{
+      if(!unreliable(p))return p;
+      const metrics={...p.metrics};
+      delete metrics.comments;
+      return {...p,metrics};
+    };
+    return {...snapshot,payload:{...snapshot.payload,pages:pages.map(p=>invalid(p)?{...p,metrics:{},warnings:[...(p.warnings||[]),'旧版采集区域或账号上下文未核实，请重新刷新；旧记录不参与分析。']}:clean(p))}};
   }
   const findPage=(snapshot,kind)=>snapshot?.payload?.pages?.find(p=>p.kind===kind);
   function observation(snapshot,key){
@@ -34,8 +41,27 @@
       const content=pages.find(p=>p.kind==='content'&&['creator_content_counts_v1','creator_content_counts_v2'].includes(p.validation)),notes=pages.find(p=>p.kind==='notes');
       const metrics=content?.metrics||{},keys=['posts_total','posts_published','posts_pending','posts_rejected'];
       const confirmed=content?.content_state==='confirmed_empty'&&(content.validation==='creator_content_counts_v2'?metrics.posts_total?.value===0:keys.every(k=>metrics[k]?.value===0));
-      return {account,page:content||notes||null,metrics,notes:notes?.notes||[],status:confirmed?'confirmed_empty':content&&notes?'counts_and_page':content?'summary_only':notes?'current_page':'unavailable'};
+      const rows=notes?.notes||(content?.works_version===2?content.notes:[])||[];
+      return {account,page:content||notes||null,metrics,notes:rows,status:confirmed?'confirmed_empty':content&&rows.length?'counts_and_page':content?'summary_only':notes?'current_page':'unavailable'};
     });
+  }
+  function workRows(accounts,snapshots){
+    return contentSummary(accounts,snapshots).flatMap(({account,notes})=>{
+      const earlier=snapshots.filter(s=>s.account_id===account.id).sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at)||b.id-a.id)[1];
+      const previous=earlier?contentSummary([account],[earlier])[0].notes:[];
+      const identity=n=>n.platform_note_id?'id:'+n.platform_note_id:n.title&&n.published_at_raw?JSON.stringify([n.title,n.published_at_raw]):null;
+      return notes.map(note=>{
+        const key=identity(note),matches=previous.filter(n=>identity(n)===key);
+        const before=key&&matches.length===1&&notes.filter(n=>identity(n)===key).length===1?matches[0]:null;
+        return {account,note,before};
+      });
+    });
+  }
+  function filterWorks(rows,query,sort){
+    const term=query.trim().toLowerCase();
+    const result=rows.filter(({note})=>note.title.toLowerCase().includes(term));
+    if(sort==='default')return result;
+    return result.sort((a,b)=>(value(b.note[sort])??-Infinity)-(value(a.note[sort])??-Infinity));
   }
   function ranking(notes,limit=5){return notes.map(n=>({title:n.title,value:value(n.views),raw:n.views?.raw_display||null,precision:n.views?.precision})).filter(n=>n.value!==null).sort((a,b)=>b.value-a.value).slice(0,[5,10,20].includes(limit)?limit:5);}
   function comparison(snapshots,accounts,selected,key){
@@ -68,5 +94,33 @@
     });
     return {current:current||null,previous:previous||null,rows};
   }
-  root.CreatorCharts={contentSummary,refreshComparison,trend,comparison,latestByAccount,observation,composition,ranking,value};
+  function localDay(time){
+    const date=new Date(time);
+    if(!Number.isFinite(date.getTime()))return '';
+    return [date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
+  }
+  function inRange(points,range,start,end,now=new Date()){
+    if(range==='all')return points;
+    if(range!=='custom'){
+      const first=new Date(now);
+      first.setDate(first.getDate()-Number(range)+1);
+      start=localDay(first);
+      end=localDay(now);
+    }
+    return points.filter(p=>{
+      const day=localDay(p.time);
+      return day&&day>=start&&day<=end;
+    });
+  }
+  // Match real observations on the same local day, including missing values.
+  function nearestOnDay(points,time){
+    const target=Date.parse(time),day=localDay(time);
+    let best=null,distance=Infinity;
+    for(const p of points){
+      const gap=Math.abs(Date.parse(p.time)-target);
+      if(gap<distance&&localDay(p.time)===day){best=p;distance=gap;}
+    }
+    return best;
+  }
+  root.CreatorCharts={workRows,filterWorks,localDay,inRange,nearestOnDay,contentSummary,refreshComparison,trend,comparison,latestByAccount,observation,composition,ranking,value};
 })(typeof window!=='undefined'?window:globalThis);
