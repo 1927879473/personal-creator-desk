@@ -161,7 +161,7 @@ pub async fn refresh_topics(app:AppHandle,window:WebviewWindow,source_ids:Vec<St
 #[tauri::command]
 pub fn cancel_topics(app:AppHandle,window:WebviewWindow)->Result<(),String>{local(&window)?;app.state::<TopicsState>().cancel.store(true,Ordering::SeqCst);Ok(())}
 #[tauri::command]
-pub fn open_topic_source(app:AppHandle,window:WebviewWindow,source_id:String)->Result<(),String>{
+pub async fn open_topic_source(app:AppHandle,window:WebviewWindow,source_id:String)->Result<(),String>{
     local(&window)?;if app.state::<TopicsState>().active_source.lock().map_err(|_|"话题状态不可用")?.as_deref()==Some(source_id.as_str()){return Err("此平台正在读取，请稍后再打开登录窗口。".into());}
     let view=browser(&app,&source(&source_id)?)?;view.show().map_err(|e|e.to_string())?;view.set_focus().map_err(|e|e.to_string())
 }
@@ -176,7 +176,7 @@ pub fn dismiss_topic_login(app:AppHandle,window:WebviewWindow,notice_id:String)-
     local(&window)?;app.state::<TopicsState>().login_notices.lock().map_err(|_|"登录提示不可用")?.retain(|n|n.id!=notice_id);Ok(())
 }
 #[tauri::command]
-pub fn login_topic_source(app:AppHandle,window:WebviewWindow,notice_id:String)->Result<(),String>{
+pub async fn login_topic_source(app:AppHandle,window:WebviewWindow,notice_id:String)->Result<(),String>{
     local(&window)?;
     let state=app.state::<TopicsState>();
     let notice=state.login_notices.lock().map_err(|_|"登录提示不可用")?.iter().find(|n|n.id==notice_id&&n.expires_at_ms>Utc::now().timestamp_millis()).cloned().ok_or("登录提示已过期，请在话题页点击打开来源。")?;

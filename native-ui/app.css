@@ -619,3 +619,8 @@ button.series-key[aria-pressed=false]{opacity:.42;text-decoration:line-through}
 .work-history .table-wrap{max-height:26vh;overflow:auto}
 #export-result{color:var(--muted);font-size:12px;overflow-wrap:anywhere;margin-top:12px}#report-period[hidden]{display:none}
 #restore-box{padding:10px 0;font-size:12px}#restore-file{max-width:100%;margin-right:8px}#restore-summary{margin:8px 0;color:var(--muted)}#restore-box [hidden]{display:none}
+
+/* Windows uses native caption buttons above the toolbar. */
+.windows .toolbar{padding-left:16px}
+.windows{--sans:'Microsoft YaHei UI','Microsoft YaHei','Segoe UI',sans-serif;--mono:Consolas,monospace;background:var(--deep)}
+.windows body{background:var(--deep)}

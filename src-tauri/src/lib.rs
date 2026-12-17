@@ -176,9 +176,9 @@ fn watch_login(app: AppHandle) {
             let id=state.active_account.lock().map(|id|id.clone()).unwrap_or_default();
             let Ok(account)=state.db().and_then(|db|accounts::find(&db,&id)) else {return;};
             if !view.is_visible().unwrap_or(false) && account.platform!="bilibili" {return;}
-            // Poll an official creator page in the same in-memory WebKit store.
+            // Check login in the same browser profile without navigating away from the QR page.
             // This leaves the QR page intact and never reads session material.
-            #[cfg(target_os="macos")]
+            #[cfg(any(target_os="macos",target_os="windows"))]
             if account.platform=="bilibili" && attempt%10==0 && view.url().is_ok_and(|u|u.host_str()==Some("passport.bilibili.com")) {
                 if bili_login_probe(&app,&view,generation).await {
                     if state.login_generation.load(Ordering::SeqCst)!=generation{return;}
@@ -223,6 +223,19 @@ fn watch_login(app: AppHandle) {
     });
 }
 
+#[cfg(target_os="windows")]
+async fn bili_login_probe(app:&AppHandle,view:&WebviewWindow,generation:u64)->bool {
+    let Some(id)=view.label().strip_prefix("browser-") else{return false};
+    let Ok(pref)=sessions::preference(app,&format!("account:{id}")) else{return false};
+    let Ok(profile)=uuid::Uuid::parse_str(&pref.profile) else{return false};
+    let url=adapters::home("bilibili").unwrap().parse().unwrap();
+    let Ok(probe)=WebviewWindowBuilder::new(app,format!("login-probe-{generation}"),WebviewUrl::External(url))
+        .visible(false).focused(false).incognito(!pref.remember)
+        .profile_identifier(*profile.as_bytes())
+        .on_navigation(|url|adapters::allowed("bilibili",url)).build() else{return false};
+    confirm_bili_probe(app,probe,generation).await
+}
+
 #[cfg(target_os="macos")]
 async fn bili_login_probe(app:&AppHandle,view:&WebviewWindow,generation:u64)->bool {
     let (tx,rx)=tokio::sync::oneshot::channel();let handle=app.clone();
@@ -237,6 +250,11 @@ async fn bili_login_probe(app:&AppHandle,view:&WebviewWindow,generation:u64)->bo
         if let Err(Ok(orphan))=tx.send(result){let _=orphan.destroy();}
     }).is_err(){return false;}
     let Ok(Ok(Ok(probe)))=tokio::time::timeout(Duration::from_secs(3),rx).await else{return false;};
+    confirm_bili_probe(app,probe,generation).await
+}
+
+#[cfg(any(target_os="macos",target_os="windows"))]
+async fn confirm_bili_probe(app:&AppHandle,probe:WebviewWindow,generation:u64)->bool{
     let mut confirmed=false;
     for _ in 0..5 {
         tokio::time::sleep(Duration::from_millis(600)).await;
@@ -250,7 +268,7 @@ async fn bili_login_probe(app:&AppHandle,view:&WebviewWindow,generation:u64)->bo
 }
 
 #[tauri::command]
-fn check_platform_login(app:AppHandle,window:WebviewWindow)->Result<(),String>{
+async fn check_platform_login(app:AppHandle,window:WebviewWindow)->Result<(),String>{
     local(&window)?;
     let state=app.state::<AppState>();
     if state.running.load(Ordering::SeqCst)||state.job.lock().map_err(|_|"任务状态不可用")?.status!="waiting_login" {return Err("当前没有等待中的账号登录。".into());}
@@ -842,4 +860,23 @@ fn work_progress_reserves_completion_for_saving(){
     assert_eq!(work_progress(52,53),94);
     assert_eq!(work_progress(53,53),95);
     assert_eq!(work_progress(55,53),95);
+}
+
+#[cfg(test)]
+#[test]
+fn windows_bundle_config_uses_native_chrome_and_an_ico(){
+    let mut base:Value=serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+    let patch:Value=serde_json::from_str(include_str!("../tauri.windows.conf.json")).unwrap();
+    base["app"]["windows"]=patch["app"]["windows"].clone();
+    for (key,value) in patch["bundle"].as_object().unwrap(){
+        base["bundle"][key]=value.clone();
+    }
+    let _:tauri::Config=serde_json::from_value(base.clone()).unwrap();
+    assert_eq!(base["app"]["windows"][0]["label"],"main");
+    assert_eq!(base["app"]["windows"][0]["transparent"],false);
+    assert_eq!(base["bundle"]["targets"][0],"nsis");
+    assert_eq!(base["bundle"]["icon"][0],"icons/icon.ico");
+    let icon=include_bytes!("../icons/icon.ico");
+    assert_eq!(&icon[..6],&[0,0,1,0,1,0]);
+    assert_eq!(&icon[22..],include_bytes!("../icons/icon.png"));
 }

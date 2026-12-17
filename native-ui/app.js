@@ -1,4 +1,5 @@
 'use strict';
+if(/^Win/.test(navigator.platform))document.documentElement.classList.add('windows');
 const $=id=>document.getElementById(id);
 const make=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
 const NS='http://www.w3.org/2000/svg';
