@@ -427,6 +427,7 @@ name = "creator-desk"
 version = "0.8.0"
 dependencies = [
  "chrono",
+ "crc32fast",
  "objc2-web-kit",
  "rusqlite",
  "serde",

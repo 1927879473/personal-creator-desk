@@ -17,7 +17,7 @@ const plist=`<?xml version="1.0" encoding="UTF-8"?>
 <key>CFBundleExecutable</key><string>creator-desk</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.8.0</string>
-<key>CFBundleVersion</key><string>40</string>
+<key>CFBundleVersion</key><string>58</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSHumanReadableCopyright</key><string>Personal Creator Desk</string>

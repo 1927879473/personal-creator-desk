@@ -35,3 +35,25 @@ test('management counts describe their native scope without implying public or p
  const d=model.describe('douyin',{kind:'content',coverage:'content_management_header_count'},'posts_total',{value:53,label:'作品',unit:'count',metric_window:'content_management_header_count_v1'});
  assert.equal(d.kind,'管理页计数');assert.match(d.note,/不等于公开作品数/);assert.equal(d.label,'作品');
 });
+
+test('only an explicitly failed dashboard page can show a dated reading from the same account',()=>{
+  const account={id:'a',platform:'douyin'};
+  const snap=(id,account_id,pages)=>({id,account_id,created_at:new Date(id*1000).toISOString(),payload:{platform:'douyin',pages}});
+  const fans=value=>({kind:'fans',metrics:{followers:{value,unit:'count'}}});
+  const old=snap(1,'a',[fans(20)]),other=snap(2,'b',[fans(100)]);
+  const current=snap(3,'a',[{kind:'account',metrics:{plays:{value:0}}}]);
+  Object.assign(current.payload,{status:'partial',errors:[{kind:'fans'}]});
+  const history=[current,other,old];
+  const dashboard=()=>model.dashboard([account],CreatorCharts.dashboardSnapshots(history,['a']));
+  const follower=dashboard().find(m=>m.key==='followers').entries[0];
+  assert.equal(follower.metric.value,20);
+  assert.equal(follower.page.previousCapture,old.created_at);
+  assert.equal(current.payload.pages.length,1);
+  assert.equal(CreatorCharts.dashboardSnapshots(history,['a','b'])[0].payload.pages.length,1);
+  assert.equal(CreatorCharts.trend([old,current],'fans:followers')[1].value,null);
+  assert.equal(CreatorCharts.refreshComparison(history,'a').rows.find(r=>r.key==='fans:followers').delta,null);
+  current.payload.pages[0].metrics.followers={value:0,unit:'count'};
+  assert.equal(dashboard().find(m=>m.key==='followers').entries[0].metric.value,0);
+  current.payload.errors=[{kind:'content'}];
+  assert.equal(CreatorCharts.dashboardSnapshots(history,['a'])[0].payload.pages.length,1);
+});

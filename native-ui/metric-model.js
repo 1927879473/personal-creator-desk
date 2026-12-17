@@ -38,7 +38,7 @@
           const canonical=field==='plays'?'views':field;
           const entry={account,snapshot,page,field,metric,canonical,id:page.kind+':'+field};
           // Prefer the dedicated fan page over an overview occurrence.
-          if(!items.has(canonical)||page.kind==='fans')items.set(canonical,entry);
+          if(!items.has(canonical)||(page.kind==='fans'&&!page.previousCapture))items.set(canonical,entry);
         }
       }
       return items;

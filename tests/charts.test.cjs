@@ -79,3 +79,102 @@ test('hover matches the nearest record only on the same local day, preserving ga
   assert.equal(charts.nearestOnDay(points,'2026-12-10T01:04').value,null);
   assert.equal(charts.nearestOnDay(points,'2026-12-11T00:00'),null);
 });
+
+test('overview groups visible changes only, skipping missing, unchanged and incompatible fields',()=>{
+  const items=['粉丝','点赞','评论','收藏','分享'].map((label,i)=>({label,entries:[{id:'account:'+i}]}));
+  const rows=[2,-1,0,null,undefined,50].map((delta,i)=>({key:'account:'+i,delta}));
+  assert.deepEqual(CreatorCharts.overviewInsights(items,{rows},[]),{up:['粉丝'],down:['点赞'],top:null,ties:0});
+  assert.deepEqual(CreatorCharts.overviewInsights(items,{rows:[]},[{title:'无数据'},{title:'零',views:{value:0}}]),{up:[],down:[],top:null,ties:0});
+});
+test('overview selects the first tied leader without changing page order',()=>{
+  const notes=[1,7,7,null].map((value,i)=>({title:String(i),views:{value}}));
+  const result=CreatorCharts.overviewInsights([],{rows:[]},notes);
+  assert.equal(result.top.title,'1');
+  assert.equal(result.ties,2);
+  assert.equal(notes[0].title,'0');
+});
+
+test('range change uses filtered endpoints and preserves rounded precision and zero',()=>{
+  const points=[25,12,0].map((value,i)=>({time:'2026-12-'+(10+i)+'T12:00:00',value,unit:'count',precision:i===1?'rounded_display':null}));
+  const selected=charts.inRange(points,'custom','2026-12-11','2026-12-12');
+  assert.deepEqual(charts.rangeChange(selected),{from:points[1].time,to:points[2].time,delta:-12,unit:'count',approximate:true});
+  assert.equal(charts.rangeChange(points).delta,-25);
+});
+test('range change never substitutes missing endpoints or mixes definitions',()=>{
+  const [a,b,c]=[1,2,3].map(value=>({value,time:'2026-12-0'+value+'T10:00:00',label:'粉丝',unit:'count'}));
+  for(const list of [[],[a],[a,a],[{...a,value:null},b,c],[a,b,{...c,value:null}]])assert.equal(charts.rangeChange(list),null);
+  for(const field of ['label','scope','platform','period','unit'])assert.equal(charts.rangeChange([a,{...b,[field]:'changed'},c]),null);
+  assert.equal(charts.rangeChange([a,{...b,value:null},c]).delta,2);
+});
+
+test('historical point compares to the preceding refresh even outside the date filter',()=>{
+  const old=snapshot(1,12),current=snapshot(2,0);
+  old.created_at='2026-12-01T01:00:00';
+  current.created_at='2026-12-06T01:00:00';
+  old.payload.pages[0].metrics.views.precision='rounded_display';
+  const points=charts.trend([current,old],'views');
+  const [point]=charts.inRange(points,'custom','2026-12-06','2026-12-06');
+  assert.equal(points[0].change,null);
+  assert.equal(point.change.delta,-12);
+  assert.equal(point.change.approximate,true);
+  assert.equal(point.change.from,old.created_at);
+});
+test('historical point never bridges missing readings or changed periods',()=>{
+  const changed=snapshot(4,17);
+  changed.payload.pages[0].period_raw='12-01 至 12-07';
+  const points=charts.trend([snapshot(1,5),snapshot(2,null),snapshot(3,9),changed],'views');
+  assert.ok(points.every(point=>point.change===null));
+});
+
+test('keyboard inspection stays within the current series of rendered points',()=>{
+  const move=charts.markerDestination;
+  assert.equal(move(1,4,'ArrowRight'),2);
+  assert.equal(move(1,4,'ArrowLeft'),0);
+  assert.equal(move(0,4,'ArrowLeft'),0);
+  assert.equal(move(3,4,'ArrowRight'),3);
+  assert.equal(move(2,4,'Home'),0);
+  assert.equal(move(1,4,'End'),3);
+  assert.equal(move(0,1,'End'),0);
+  assert.equal(move(0,0,'Home'),null);
+  assert.equal(move(0,4,'Tab'),null);
+});
+
+test('vertical navigation keeps the original comparison time across accounts',()=>{
+  const point=(minute,value=1)=>({time:new Date(2026,11,17,12,minute).toISOString(),value});
+  const origin=point(0),near=point(1,0),far=point(10);
+  const series=[{points:[origin,point(5)]},{points:[point(9)]},{points:[near,far]}];
+  assert.equal(charts.adjacentObservation(series,0,'ArrowDown',origin),series[1].points[0]);
+  assert.equal(charts.adjacentObservation(series,1,'ArrowDown',origin),near);
+  assert.equal(charts.adjacentObservation(series,1,'ArrowUp',origin),origin);
+  assert.equal(charts.adjacentObservation(series,0,'ArrowUp',origin),null);
+  assert.equal(charts.adjacentObservation(series,2,'ArrowDown',origin),null);
+});
+test('account switching respects the nearest missing observation and local day',()=>{
+  const origin={time:'2026-12-17T00:01:00',value:3};
+  const series=[{points:[origin]},{points:[{time:'2026-12-16T23:59:00',value:5}]},
+    {points:[{...origin,value:null},{time:'2026-12-17T00:02:00',value:7}]},{points:[]}];
+  assert.equal(charts.adjacentObservation(series,0,'ArrowDown',origin),null);
+  const last={...origin,value:0};
+  series.push({points:[last]});
+  assert.equal(charts.adjacentObservation(series,0,'ArrowDown',origin),last);
+});
+
+test('repairing the latest snapshot changes only the retried page time',()=>{
+  const first=snapshot(1,12),second=snapshot(2,14);
+  const retried='2026-12-06T02:00:00Z';
+  second.payload.pages.push({kind:'fans',retried_at:retried,metrics:{followers:{value:20}}});
+  const history=[second,first];
+  const account=charts.trend(history,'account:views'),fans=charts.trend(history,'fans:followers');
+  assert.equal(account[1].time,second.created_at);
+  assert.equal(account[1].change.delta,2);
+  assert.equal(fans.length,2);
+  assert.equal(fans[1].time,retried);
+  assert.equal(fans[1].change,null);
+});
+test('restored history with larger database ids stays behind newer observations',()=>{
+  const old={id:99,account_id:'a',created_at:'2026-12-01T00:00:00Z',payload:{platform:'douyin',pages:[{kind:'fans',metrics:{followers:{value:11}}}]}};
+  const latest={id:3,account_id:'a',created_at:'2026-12-12T00:00:00Z',payload:{platform:'douyin',status:'partial',errors:[{kind:'fans'}],pages:[]}};
+  const [result]=CreatorCharts.dashboardSnapshots([old,latest],['a']);
+  assert.equal(result.id,3);
+  assert.equal(result.payload.pages[0].previousCapture,old.created_at);
+});

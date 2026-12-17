@@ -1,8 +1,8 @@
 (function(root){
   'use strict';
   const colors=['#0a84ff','#64d2ff','#bf5af2','#ff9f0a','#30d158','#ff6482'];
-  const displayOptions={...Object.fromEntries(Object.entries(root.CreatorMetrics?.definitions||{}).filter(([key])=>key!=='plays').map(([key,definition])=>[key,definition[0]])),impressions:'曝光数',views:'观看 / 播放',cover_ctr:'封面点击率',avg_watch_seconds:'平均观看时长',followers:'粉丝数',followers_added:'新增粉丝数',trend:'数据趋势',composition:'作品互动'};
-  const commonItems=new Set(['views','followers','followers_added','followers_net','likes','comments','favorites','shares','coins','danmaku','trend','composition']);
+  const displayOptions={...Object.fromEntries(Object.entries(root.CreatorMetrics?.definitions||{}).filter(([key])=>key!=='plays').map(([key,definition])=>[key,definition[0]])),impressions:'曝光数',views:'观看 / 播放',cover_ctr:'封面点击率',avg_watch_seconds:'平均观看时长',followers:'粉丝数',followers_added:'新增粉丝数',insights:'刷新摘要',trend:'数据趋势',composition:'作品互动'};
+  const commonItems=new Set(['views','followers','followers_added','followers_net','likes','comments','favorites','shares','coins','danmaku','insights','trend','composition']);
   const defaults=()=>({displayRevision:2,trendType:'line',compositionType:'donut',accountColors:{},interactionColors:['#0a84ff','#64d2ff','#bf5af2','#ff9f0a'],labels:false,rankingLimit:5,rankingColor:'#0a84ff',startView:'overview',reduceMotion:false,autoHideProgress:true,customDisplay:false,displayItems:Object.fromEntries(Object.keys(displayOptions).map(key=>[key,true]))});
   const color=(v,fallback)=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v)?v:fallback;
   function normalize(value){
