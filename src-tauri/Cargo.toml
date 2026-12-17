@@ -1,6 +1,6 @@
 [package]
 name = "creator-desk"
-version = "0.8.0"
+version = "0.8.1"
 description = "Personal creator workspace with a read-only official-site browser"
 edition = "2021"
 rust-version = "1.85"
